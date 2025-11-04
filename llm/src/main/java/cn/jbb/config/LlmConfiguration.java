@@ -54,6 +54,7 @@ public class LlmConfiguration {
     @Bean
     @ConditionalOnProperty(prefix = "llm.alibaba", name = "api-key")
     public Generation alibabaGenerationClient() {
+        System.out.println("Creating Alibaba Generation client");
         return new Generation();
     }
 
@@ -108,6 +109,8 @@ public class LlmConfiguration {
      */
     @Bean
     public ToolStrategyFactory toolStrategyFactory(List<ToolStrategy> strategies) {
+        System.out.println("Creating ToolStrategyFactory with " + strategies.size() + " strategies");
+        strategies.forEach(s -> System.out.println("ToolStrategy: " + s.getClass().getName()));
         return new ToolStrategyFactory(strategies); //
     }
 

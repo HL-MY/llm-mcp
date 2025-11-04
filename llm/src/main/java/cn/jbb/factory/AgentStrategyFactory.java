@@ -23,7 +23,8 @@ public class AgentStrategyFactory {
     private final Map<LlmVendor, AgentStrategy> strategyMap;
 
     public AgentStrategyFactory(List<AgentStrategy> strategies) {
-        // 自动注入所有 AgentStrategy Bean (例如 AlibabaAgentStrategy)
+        System.out.println("Injected AgentStrategy count: " + strategies.size());
+        strategies.forEach(s -> System.out.println("Found AgentStrategy: " + s.getClass().getName()));
         this.strategyMap = strategies.stream()
                 .collect(Collectors.toMap(AgentStrategy::getVendorName, Function.identity()));
     }

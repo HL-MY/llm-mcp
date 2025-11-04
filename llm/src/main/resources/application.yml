@@ -23,7 +23,9 @@ spring:
   config:
     import:
       - optional:nacos:${spring.application.name}-${spring.profiles.active}.${spring.cloud.nacos.config.file-extension}
-
+llm:
+  alibaba:
+    api-key: "sk-6f56c65f2bb846aabfde8dbdf8ab946d"
 # 日志配置
 logging:
   level:

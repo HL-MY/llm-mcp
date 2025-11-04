@@ -54,6 +54,12 @@ public class AlibabaAgentStrategy implements AgentStrategy {
 
     @Autowired
     public AlibabaAgentStrategy(Generation generationClient, ToolStrategyFactory toolFactory, ObjectMapper objectMapper) {
+        if (generationClient == null) {
+            throw new IllegalStateException("Generation client is required");
+        }
+        if (toolFactory == null) {
+            throw new IllegalStateException("ToolStrategyFactory is required");
+        }
         this.generationClient = generationClient;
         this.toolFactory = toolFactory;
         this.objectMapper = objectMapper;
