@@ -18,7 +18,7 @@ import java.util.stream.Collectors;
  * @author hull
  * @since 2025/11/04
  */
-@Component
+
 public class ToolStrategyFactory {
 
     private final Map<String, ToolStrategy> strategyMap;

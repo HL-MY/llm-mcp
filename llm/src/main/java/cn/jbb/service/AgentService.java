@@ -21,7 +21,6 @@ import java.util.List;
  * @since 2025/11/04
  */
 @Slf4j
-@Service
 public class AgentService {
     private final AgentStrategyFactory factory;
     private final ObjectMapper objectMapper;

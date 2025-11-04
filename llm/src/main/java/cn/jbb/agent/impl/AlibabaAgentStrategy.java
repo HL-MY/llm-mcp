@@ -186,7 +186,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
                             .build())
                     .orElse(LlmResponse.Usage.builder().build());
 
-            LlmResponse.FinishReason reason = LlmStrategy.mapFinishReason(choice.getFinishReason()); //
+            LlmResponse.FinishReason reason = LlmStrategy.mapFinishReason(choice.getFinishReason());
 
             return LlmResponse.builder() //
                     .id(sdkResult.getRequestId())
