@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>Agent 服务测试平台</title>
+    <title>Agent 服务测试平台 (v2 - 多工具版)</title>
     <style>
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 20px; background-color: #f4f7f6; }
         .container { max-width: 800px; margin: 0 auto; background: #fff; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
@@ -18,9 +18,25 @@
             font-size: 16px;
             resize: vertical;
         }
-        .controls { padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #eee; background: #fafafa;}
-        .controls label { font-size: 14px; color: #555; display: flex; align-items: center; cursor: pointer; }
-        .controls input[type="checkbox"] { margin-right: 8px; }
+        .controls { padding: 10px 20px; display: flex; justify-content: space-between; align-items: flex-start; /* 【修改】改为 flex-start 对齐 */ border-top: 1px solid #eee; background: #fafafa;}
+
+        /* 【新增】工具选项的容器样式 */
+        #tool-options {
+            display: flex;
+            flex-direction: column; /* 垂直排列 */
+            gap: 8px; /* 增加间距 */
+        }
+        #tool-options label {
+            font-size: 14px;
+            color: #555;
+            display: flex;
+            align-items: center;
+            cursor: pointer;
+        }
+        #tool-options input[type="checkbox"] {
+            margin-right: 8px;
+        }
+
         button {
             background-color: #007aff;
             color: white;
@@ -31,6 +47,7 @@
             font-weight: 600;
             cursor: pointer;
             transition: background-color 0.2s;
+            align-self: center; /* 【新增】让按钮垂直居中 */
         }
         button:hover { background-color: #0056b3; }
         button:disabled { background-color: #c0c0c0; cursor: not-allowed; }
@@ -53,17 +70,23 @@
 <body>
 
 <div class="container">
-    <h1>Agent 智能网关测试</h1>
+    <h1>Agent 智能网关测试 (v2)</h1>
 
     <div class="chat-box">
         <textarea id="promptInput" placeholder="请输入你的问题...（例如：阿里巴巴今天股价如何？）"></textarea>
     </div>
 
     <div class="controls">
-        <label>
-            <input type="checkbox" id="useWebSearch">
-            启用联网搜索 (WebSearch)
-        </label>
+        <div id="tool-options">
+            <label>
+                <input type="checkbox" class="tool-checkbox" data-toolname="WebSearch">
+                启用联网搜索 (WebSearch)
+            </label>
+            <label>
+                <input type="checkbox" class="tool-checkbox" data-toolname="DatabaseQuery">
+                启用数据库查询 (DatabaseQuery)
+            </label>
+        </div>
         <button id="sendButton" onclick="callAgent()">发送</button>
     </div>
 
@@ -75,7 +98,7 @@
 
 <script>
     const promptInput = document.getElementById('promptInput');
-    const useWebSearch = document.getElementById('useWebSearch');
+    // const useWebSearch = document.getElementById('useWebSearch'); // 【修改】: 不再需要单个ID
     const sendButton = document.getElementById('sendButton');
     const jsonResponse = document.getElementById('jsonResponse');
 
@@ -91,24 +114,36 @@
         sendButton.innerText = '思考中...';
         jsonResponse.innerText = '... 正在请求 ...';
 
-        // 1. 根据复选框，动态构建 "tools" 列表
-        const toolsList = useWebSearch.checked ? ["WebSearch"] : [];
+        // 1. 【核心修改】: 动态构建 "tools" 列表
+        const toolsList = [];
+        // 1a. 获取所有 class="tool-checkbox" 的勾选框
+        const toolCheckboxes = document.querySelectorAll('.tool-checkbox');
+
+        // 1b. 遍历它们
+        toolCheckboxes.forEach(checkbox => {
+            if (checkbox.checked) {
+                // 1c. 如果被勾选，将其 'data-toolname' 属性值添加到列表中
+                //    (dataset.toolname 对应 data-toolname="...")
+                toolsList.push(checkbox.dataset.toolname);
+            }
+        });
+        // (JS 结束)
 
         // 2. 构建 ApiAgentRequest DTO
         const apiRequest = {
-            vendor: "ALIBABA", //
+            vendor: "ALIBABA",
             request: {
                 model: "qwen-turbo", // 你可以改成 qwen-plus 或其他
                 messages: [
-                    { role: "user", content: query } //
+                    { role: "user", content: query }
                 ]
             },
-            tools: toolsList // 【关键】: 传入你选择的工具
+            tools: toolsList // 【关键】: 传入动态构建的工具列表
         };
 
         try {
             // 3. 调用你的 AgentController API
-            const response = await fetch('/api/v1/agent/chat', {
+            const response = await fetch('/api/v1/agent/chat', { //
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
@@ -119,10 +154,8 @@
             const data = await response.json();
 
             if (!response.ok) {
-                // 如果服务器返回 4xx 或 5xx，也显示在 pre 标签里
                 jsonResponse.innerText = JSON.stringify(data, null, 2);
             } else {
-                // 4. 格式化 LlmResponse 并显示
                 jsonResponse.innerText = JSON.stringify(data, null, 2);
             }
 

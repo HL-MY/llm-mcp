@@ -23,14 +23,42 @@ spring:
   config:
     import:
       - optional:nacos:${spring.application.name}-${spring.profiles.active}.${spring.cloud.nacos.config.file-extension}
-llm:
-  alibaba:
-    api-key: "sk-6f56c65f2bb846aabfde8dbdf8ab946d"
+
+  # ===============================================
+  # 【新增】: Spring-AI 框架配置
+  # ===============================================
+  ai:
+    # 1. 配置阿里 LLM (qwen-turbo) 作为 ChatClient
+    dashscope:
+      api-key: ${llm.alibaba.api-key} # 复用 Nacos 中的 Key
+      chat:
+        options:
+          # 【重要】: 这是 Agent 规划器模型
+          model: qwen-turbo
+
+    # 2. 配置 MCP 客户端
+    mcp:
+      client:
+        enabled: true
+        toolcallback:
+          enabled: true # 自动启用工具回调
+        request-timeout: 30000
+        # 3. 配置 WebSearch MCP 服务 (SSE 方式)
+        sse:
+          connections:
+            WebSearch:
+              # 【重要】: 这是 MCP 终结点
+              url: https://dashscope.aliyuncs.com/api/v1/mcps/WebSearch/sse
+              headers:
+                # 【重要】: 自动使用您的 Key
+                Authorization: "Bearer ${llm.alibaba.api-key}"
+
 # 日志配置
 logging:
   level:
     cn.jbb: debug
     cn.jbb.service: debug
+    org.springframework.ai: debug
     org.springframework: warn
 
 ---

@@ -1,19 +1,18 @@
 package cn.jbb.agent.impl;
 
 import cn.jbb.agent.AgentStrategy;
-import cn.jbb.core.LlmRequest; //
-import cn.jbb.core.LlmResponse; //
-import cn.jbb.core.LlmVendor; //
-import cn.jbb.exception.LlmException; //
-import cn.jbb.factory.ToolStrategyFactory; //
-import cn.jbb.strategy.LlmStrategy; //
-import cn.jbb.tools.ToolStrategy; //
-import com.alibaba.dashscope.aigc.generation.Generation; //
+import cn.jbb.core.LlmRequest;
+import cn.jbb.core.LlmResponse;
+import cn.jbb.core.LlmVendor;
+import cn.jbb.exception.LlmException;
+import cn.jbb.factory.ToolStrategyFactory;
+import cn.jbb.strategy.LlmStrategy;
+import cn.jbb.tools.ToolStrategy;
+import com.alibaba.dashscope.aigc.generation.Generation;
 import com.alibaba.dashscope.aigc.generation.GenerationParam;
 import com.alibaba.dashscope.aigc.generation.GenerationResult;
 import com.alibaba.dashscope.common.Message;
 import com.alibaba.dashscope.common.Role;
-// 【修正 1】: 导入 ToolBase, ToolCallBase, ToolCallFunction
 import com.alibaba.dashscope.tools.ToolBase;
 import com.alibaba.dashscope.tools.ToolCallBase;
 import com.alibaba.dashscope.tools.ToolCallFunction;
@@ -24,9 +23,9 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
-import org.springframework.stereotype.Component;
+// 移除了 @Autowired
+// 移除了 @ConditionalOnBean
+// 移除了 @Component
 import org.springframework.util.CollectionUtils;
 
 import java.util.ArrayList;
@@ -37,12 +36,13 @@ import java.util.stream.Collectors;
 /**
  * Agent 策略实现 1: 阿里 Agent
  * (已修正所有 SDK 2.18.2 的 Tool/ToolCall 错误)
+ * (已移除 @Component 和 @ConditionalOnBean 注解，交由 LlmConfiguration 管理)
  *
  * @author hull
  * @since 2025/11/04
  */
-@Component
-@ConditionalOnBean({Generation.class, ToolStrategyFactory.class})
+// 【修复 1】: 移除 @Component
+// 【修复 2】: 移除 @ConditionalOnBean
 public class AlibabaAgentStrategy implements AgentStrategy {
 
     private static final Logger log = LoggerFactory.getLogger(AlibabaAgentStrategy.class);
@@ -52,7 +52,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
     private final ObjectMapper objectMapper;
     private final Gson gson = new Gson();
 
-    @Autowired
+    // 【修复 3】: 移除 @Autowired
     public AlibabaAgentStrategy(Generation generationClient, ToolStrategyFactory toolFactory, ObjectMapper objectMapper) {
         if (generationClient == null) {
             throw new IllegalStateException("Generation client is required");
@@ -67,14 +67,14 @@ public class AlibabaAgentStrategy implements AgentStrategy {
 
     @Override
     public LlmVendor getVendorName() {
-        return LlmVendor.ALIBABA; //
+        return LlmVendor.ALIBABA;
     }
 
     @Override
     public LlmResponse chatWithTools(LlmRequest request, List<String> toolNames) {
         log.debug("Alibaba Agent 开始处理... 允许的工具: {}", toolNames);
 
-        // === 1. 【修正 2】: 按需获取工具 (现在返回 List<ToolBase>) ===
+        // === 1. 按需获取工具 (现在返回 List<ToolBase>) ===
         List<ToolBase> availableTools = toolFactory.getSpecificToolDefinitions(toolNames);
 
         if (availableTools.isEmpty()) {
@@ -87,7 +87,6 @@ public class AlibabaAgentStrategy implements AgentStrategy {
         GenerationParam param1 = GenerationParam.builder()
                 .model(request.getModel())
                 .messages(history)
-                // 【修正 3】: 传入 List<ToolBase>，编译通过
                 .tools(availableTools)
                 .resultFormat(GenerationParam.ResultFormat.MESSAGE)
                 .build();
@@ -106,10 +105,8 @@ public class AlibabaAgentStrategy implements AgentStrategy {
         log.debug("Qwen 决定调用 {} 个工具...", firstResponse.getToolCalls().size());
 
         // === 4. Qwen 决定调用工具 (串行) ===
-        // 【修正 4】: getToolCalls() 返回的是 List<ToolCallBase>
         for (ToolCallBase toolCallBase : firstResponse.getToolCalls()) {
 
-            // 【修正 5】: 强转为 ToolCallFunction 才能获取 'function'
             if (!(toolCallBase instanceof ToolCallFunction)) {
                 log.warn("跳过不支持的 ToolCall 类型: {}", toolCallBase.getClass().getName());
                 continue;
@@ -127,7 +124,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
             // === 6. 构建工具结果消息 ===
             Message toolMessage = Message.builder()
                     .role(Role.TOOL.getValue())
-                    .toolCallId(toolCall.getId()) // (getId() 在 ToolCallBase 中)
+                    .toolCallId(toolCall.getId())
                     .content(toolResult)
                     .build();
             history.add(toolMessage);
@@ -137,7 +134,6 @@ public class AlibabaAgentStrategy implements AgentStrategy {
         GenerationParam param2 = GenerationParam.builder()
                 .model(request.getModel())
                 .messages(history)
-                // 【修正 6】: 传入 List<ToolBase>，编译通过
                 .tools(availableTools)
                 .resultFormat(GenerationParam.ResultFormat.MESSAGE)
                 .build();
@@ -159,7 +155,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
         }
     }
 
-    private List<Message> convertToSdkMessages(LlmRequest request) { //
+    private List<Message> convertToSdkMessages(LlmRequest request) {
         return request.getMessages().stream()
                 .map(msg -> Message.builder()
                         .role(msg.getRole())
@@ -168,7 +164,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
                 .collect(Collectors.toList());
     }
 
-    private LlmResponse convertToLlmResponse(GenerationResult sdkResult) { //
+    private LlmResponse convertToLlmResponse(GenerationResult sdkResult) {
         try {
             String rawResponse = objectMapper.writeValueAsString(sdkResult);
 
@@ -179,12 +175,12 @@ public class AlibabaAgentStrategy implements AgentStrategy {
             com.alibaba.dashscope.aigc.generation.GenerationOutput.Choice choice = sdkResult.getOutput().getChoices().get(0);
             Message sdkMessage = choice.getMessage();
 
-            LlmResponse.Message message = LlmResponse.Message.builder() //
+            LlmResponse.Message message = LlmResponse.Message.builder()
                     .role(sdkMessage.getRole())
                     .content(sdkMessage.getContent())
                     .build();
 
-            LlmResponse.Usage usage = Optional.ofNullable(sdkResult.getUsage()) //
+            LlmResponse.Usage usage = Optional.ofNullable(sdkResult.getUsage())
                     .map(u -> LlmResponse.Usage.builder()
                             .promptTokens(Long.valueOf(u.getInputTokens()))
                             .completionTokens(Long.valueOf(u.getOutputTokens()))
@@ -194,7 +190,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
 
             LlmResponse.FinishReason reason = LlmStrategy.mapFinishReason(choice.getFinishReason());
 
-            return LlmResponse.builder() //
+            return LlmResponse.builder()
                     .id(sdkResult.getRequestId())
                     .message(message)
                     .finishReason(reason)
