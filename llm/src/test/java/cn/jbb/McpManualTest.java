@@ -1,111 +1,101 @@
-package cn.jbb;
+package cn.jbb; // 包名保持一致
 
-import com.google.gson.Gson;
-import com.google.gson.JsonObject;
-import okhttp3.*; //
+// 导入您截图中存在的类
+import com.alibaba.dashscope.app.Application; //
+import com.alibaba.dashscope.app.ApplicationParam; //
+import com.alibaba.dashscope.app.ApplicationResult; //
+import com.alibaba.dashscope.common.ResultCallback; //
+import com.alibaba.dashscope.exception.ApiException; //
+import com.alibaba.dashscope.exception.NoApiKeyException; //
 
-import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+// (移除了 import static com.alibaba.dashscope.common.DashScopeClient.builder;)
+
 /**
- * 独立的 MCP (WebSearch) 调用测试类。
- * * 如何运行:
- * 1. 确保 pom.xml 中有 okhttp3 和 gson 依赖。
- * 2. 在 IDE 中右键点击此类 -> Run 'McpManualTest.main()'。
- * 3. 查看控制台输出。
+ * 阿里官方 Dashscope SDK (使用 Application) 调用测试类。
+ * * 修正版 V3：根据 2.12.0 JAR 包截图 (image_29a5e3.png, image_29a262.png)
+ * * 1. 使用 client.init(apiKey)
+ * * 2. 使用 ApiException
  */
-public class McpManualTest {
+public class McpSdkTest_Application_V3 {
 
-    // --- 1. 配置您的测试参数 ---
-
-    // 【关键】: 使用您专用的 MCP Key
+    // --- 1. 配置您的测试参数 (与原文件一致) ---
     private static final String MCP_API_KEY = "sk-6f56c65f2bb846aabfde8dbdf8ab946d";
-
-    // 【关键】: API 终结点
-    private static final String MCP_ENDPOINT = "https://dashscope.aliyuncs.com/api/v1/mcps/WebSearch/sse";
-
-    // 【关键】: MCP 模型 ID
-    private static final String MCP_MODEL_ID = "bailian_web_search";
-
-    // 要查询的问题
+    private static final String APP_ID = "bailian_web_search";
     private static final String QUERY = "广州今天天气怎么样";
 
-    // --- 2. (无需修改) ---
-
-    public static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
-    private static final Gson gson = new Gson();
-
-    public static void main(String[] args) {
-        System.out.println("--- 独立 MCP 测试开始 ---");
-        System.out.println("目标 URL: " + MCP_ENDPOINT);
+    public static void main(String[] args) throws NoApiKeyException, InterruptedException {
+        // NoApiKeyException 存在于您的截图中
+        System.out.println("--- 官方 SDK Application 测试开始 (V3 - 终极修正版) ---");
         System.out.println("使用 Key: " + MCP_API_KEY.substring(0, 10) + "...");
+        System.out.println("使用 App ID: " + APP_ID);
 
-        // 1. 创建客户端
-        OkHttpClient client = new OkHttpClient.Builder()
-                .connectTimeout(30, TimeUnit.SECONDS)
-                .readTimeout(120, TimeUnit.SECONDS)
-                .writeTimeout(30, TimeUnit.SECONDS)
+        // 1. 创建并初始化客户端
+        Application client = new Application(); //
+
+        // *** 关键修正 V3.1 ***
+        // 移除了不存在的 DashScopeClient.builder()
+        // 改为直接传入 API Key
+        client.init(MCP_API_KEY);
+
+        // 2. 构建请求参数
+        Map<String, Object> inputs = new HashMap<>();
+        inputs.put("query", QUERY);
+        inputs.put("count", 3);
+
+        // 3. 构建 Application 请求
+        // ApplicationParam 存在于您的截图中
+        ApplicationParam request = ApplicationParam.builder()
+                .appId(APP_ID)
+                .inputs(inputs)
                 .build();
 
-        // 2. 构建请求体 (使用我们最终确定的正确结构)
-        JsonObject parametersJson = new JsonObject();
-        parametersJson.addProperty("query", QUERY);
-        parametersJson.addProperty("count", 3);
+        // 4. 发起流式调用 (异步)
+        CountDownLatch latch = new CountDownLatch(1);
+        System.out.println("发送请求: " + QUERY);
+        System.out.println("--- 阿里服务器流式响应 (SDK) ---");
 
-        JsonObject bodyJson = new JsonObject();
-        bodyJson.addProperty("model", MCP_MODEL_ID);
-        bodyJson.add("parameters", parametersJson);
-        bodyJson.addProperty("stream", true);
+        // ResultCallback 和 ApplicationResult 均存在
+        client.streamCall(request, new ResultCallback<ApplicationResult>() {
 
-        String jsonBody = gson.toJson(bodyJson);
-        System.out.println("发送 JSON Body: " + jsonBody);
-
-        // 3. 构建请求
-        RequestBody body = RequestBody.create(jsonBody, JSON);
-        Request httpRequest = new Request.Builder()
-                .url(MCP_ENDPOINT)
-                .header("Authorization", "Bearer " + MCP_API_KEY)
-                .header("Accept", "text/event-stream")
-                .post(body)
-                .build();
-
-        // 4. 发起调用
-        try (Response response = client.newCall(httpRequest).execute()) {
-
-            System.out.println("HTTP 状态码: " + response.code());
-
-            String rawBodyString = response.body() != null ? response.body().string() : null;
-
-            System.out.println("--- 阿里服务器原始响应 (Raw Body) ---");
-            System.out.println("--START--");
-            if (rawBodyString == null || rawBodyString.isEmpty()) {
-                System.out.println("(响应体为空)");
-            } else {
-                System.out.println(rawBodyString);
-            }
-            System.out.println("--END--");
-
-            if (!response.isSuccessful()) {
-                System.err.println("测试失败: HTTP " + response.code());
-                return;
-            }
-            if (rawBodyString == null || rawBodyString.isEmpty()) {
-                System.err.println("测试失败: HTTP 200 但响应体为空 (请检查阿里控制台 MCP 服务是否开通)");
-                return;
+            @Override
+            public void onSuccess(ApplicationResult result) {
+                String content = result.getOutput().getText();
+                if (content != null) {
+                    System.out.print(content); // 使用 print 拼接流式输出
+                }
             }
 
-            // 5. 检查是否收到了 'data:'
-            if (rawBodyString.contains("data:")) {
-                System.out.println("---");
-                System.out.println("测试成功! 响应体中包含 'data:' 标记。");
-            } else {
-                System.err.println("---");
-                System.err.println("测试失败! 响应体中未找到 'data:' 标记。 (返回了非预期的 JSON)");
+            @Override
+            // *** 关键修正 V3.2 ***
+            // 使用您截图中存在的 ApiException
+            public void onFailure(ApiException e) {
+                System.err.println("\n---");
+                System.err.println("测试异常 (ApiException): " + e.getMessage());
+                e.printStackTrace();
+                latch.countDown();
             }
 
-        } catch (IOException e) {
-            System.err.println("测试异常 (IOException): " + e.getMessage());
-            e.printStackTrace();
+            @Override
+            public void onComplete() {
+                System.out.println("\n---");
+                System.out.println("测试成功! 流式响应接收完毕。");
+                latch.countDown();
+            }
+        });
+
+        // 5. 等待异步调用完成
+        boolean finished = latch.await(120, TimeUnit.SECONDS);
+
+        if (!finished) {
+            System.err.println("测试失败: 等待响应超时 (120s)。");
         }
+
+        // 6. (可选) 关闭客户端
+        client.close();
     }
 }
