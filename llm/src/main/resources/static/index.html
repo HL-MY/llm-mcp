@@ -2,148 +2,388 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>Agent 服务测试平台 (v2 - 多工具版)</title>
+    <title>Agent 调试平台 (v5.5 - 最终提示)</title>
     <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 20px; background-color: #f4f7f6; }
-        .container { max-width: 800px; margin: 0 auto; background: #fff; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
-        h1 { text-align: center; color: #333; margin: 0; padding: 20px; border-bottom: 1px solid #eee; }
-        .chat-box { padding: 20px; }
-        textarea {
-            width: 100%;
-            height: 100px;
-            box-sizing: border-box; /* 确保 padding 不会撑开宽度 */
-            padding: 10px;
-            border: 1px solid #ddd;
-            border-radius: 6px;
-            font-size: 16px;
-            resize: vertical;
+        html, body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #f4f7f6;
+            height: 100%;
+            overflow: hidden;
         }
-        .controls { padding: 10px 20px; display: flex; justify-content: space-between; align-items: flex-start; /* 【修改】改为 flex-start 对齐 */ border-top: 1px solid #eee; background: #fafafa;}
 
-        /* 【新增】工具选项的容器样式 */
-        #tool-options {
+        .main-container {
             display: flex;
-            flex-direction: column; /* 垂直排列 */
-            gap: 8px; /* 增加间距 */
+            width: 100%;
+            height: 100vh;
         }
+
+        /* --- 左侧：聊天面板 --- */
+        .chat-container {
+            flex: 2;
+            min-width: 500px;
+            height: 100vh;
+            background: #fff;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+            display: flex;
+            flex-direction: column;
+        }
+
+        h1 {
+            text-align: center;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+            border-bottom: 1px solid #eee;
+            font-size: 24px;
+        }
+
+        /* 聊天设置栏 */
+        .chat-settings {
+            padding: 10px 20px;
+            background: #fafafa;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            flex-shrink: 0; /* 防止被压缩 */
+        }
+
+        .chat-settings label {
+            font-size: 14px;
+            color: #555;
+            font-weight: 600;
+        }
+
+        #modelSelector {
+            padding: 5px 8px;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+            font-size: 14px;
+        }
+
         #tool-options label {
             font-size: 14px;
             color: #555;
             display: flex;
             align-items: center;
             cursor: pointer;
+            font-weight: normal;
         }
+
         #tool-options input[type="checkbox"] {
             margin-right: 8px;
         }
 
-        button {
+        #chat-window {
+            flex-grow: 1;
+            padding: 20px;
+            overflow-y: auto;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .message-container { display: flex; flex-direction: column; max-width: 80%; }
+        .user-message-container { align-self: flex-end; }
+        .ai-message-container { align-self: flex-start; }
+
+        .message {
+            padding: 10px 15px;
+            border-radius: 12px;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        .user-message { background-color: #007aff; color: white; border-bottom-right-radius: 4px; }
+        .ai-message { background-color: #f0f0f0; color: #333; border-bottom-left-radius: 4px; }
+        .error-message { background-color: #ffe0e0; color: #d8000c; }
+        .loading-message { color: #888; font-style: italic; }
+
+        .response-time {
+            font-size: 12px;
+            color: #999;
+            margin-top: 4px;
+            padding: 0 5px;
+        }
+        .user-message-container .response-time { text-align: right; }
+
+        #input-area {
+            display: flex;
+            padding: 15px;
+            gap: 10px;
+            border-top: 1px solid #eee;
+            flex-shrink: 0; /* 防止被压缩 */
+        }
+
+        #input-area textarea {
+            flex-grow: 1;
+            height: 50px;
+            box-sizing: border-box;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 16px;
+            resize: none;
+        }
+
+        #input-area button {
             background-color: #007aff;
             color: white;
             border: none;
-            padding: 10px 20px;
+            padding: 0 20px;
             border-radius: 6px;
             font-size: 16px;
             font-weight: 600;
             cursor: pointer;
             transition: background-color 0.2s;
-            align-self: center; /* 【新增】让按钮垂直居中 */
         }
-        button:hover { background-color: #0056b3; }
-        button:disabled { background-color: #c0c0c0; cursor: not-allowed; }
-        #response-container {
-            padding: 0 20px 20px 20px;
-            border-top: 1px solid #eee;
-            margin-top: 20px;
+
+        button:disabled {
+            background-color: #c0c0c0;
+            cursor: not-allowed;
         }
-        pre {
+
+        /* --- 右侧：调试面板 --- */
+        .debug-container {
+            flex: 1;
+            min-width: 400px;
+            height: 100vh;
             background: #282c34;
             color: #abb2bf;
+            display: flex;
+            flex-direction: column; /* 确保子元素垂直排列 */
+            border-left: 1px solid #ddd;
+        }
+
+        .debug-container h2 {
+            text-align: center;
+            color: #fff;
+            margin: 0;
+            padding: 20px;
+            border-bottom: 1px solid #444;
+            font-size: 20px;
+            flex-shrink: 0;
+        }
+
+        #mcp-output {
+            height: 50%;
             padding: 15px;
-            border-radius: 6px;
-            overflow-x: auto;
+            overflow-y: auto;
             white-space: pre-wrap;
             word-wrap: break-word;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 14px;
+            line-height: 1.6;
+            border-bottom: 1px solid #444;
+            box-sizing: border-box;
         }
+
+        /* 【UI 修复】: 使用 flex-grow: 1 替代 height: 50% */
+        #system-prompt-input {
+            flex-grow: 1; /* 自动占满剩余空间 */
+            background-color: #282c34;
+            color: #c5c8c6;
+            border: none;
+            padding: 15px;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 14px;
+            line-height: 1.6;
+            resize: none;
+            box-sizing: border-box;
+        }
+
+        .debug-container h2.system-prompt-title {
+            border-top: 1px solid #444;
+        }
+
     </style>
 </head>
 <body>
 
-<div class="container">
-    <h1>Agent 智能网关测试 (v2)</h1>
+<div class="main-container">
 
-    <div class="chat-box">
-        <textarea id="promptInput" placeholder="请输入你的问题...（例如：阿里巴巴今天股价如何？）"></textarea>
-    </div>
+    <div class="chat-container">
+        <h1>Agent 智能网关 (对话版)</h1>
 
-    <div class="controls">
-        <div id="tool-options">
-            <label>
-                <input type="checkbox" class="tool-checkbox" data-toolname="WebSearch">
-                启用联网搜索 (WebSearch)
-            </label>
-            <label>
-                <input type="checkbox" class="tool-checkbox" data-toolname="DatabaseQuery">
-                启用数据库查询 (DatabaseQuery)
-            </label>
+        <div class="chat-settings">
+            <label for="modelSelector">模型选择:</label>
+            <select id="modelSelector">
+                <option value="qwen-turbo">qwen-turbo (推荐)</option>
+                <option value="qwen-plus">qwen-plus (72B)</option>
+                <option value="qwen-max">qwen-max (千亿参数)</option>
+                <option value="qwen-14b-chat">qwen-14b-chat</option>
+                <option value="qwen-7b-chat">qwen-7b-chat</option>
+                <option value="qwen-long">qwen-long (235B)</option>
+                <option value="qwen-long-80b-chat">qwen-long-80b-chat (80B)</option>
+            </select>
+
+            <div id="tool-options">
+                <label>
+                    <input type="checkbox" class="tool-checkbox" data-toolname="WeatherTool" checked>
+                    启用天气查询 (WeatherTool)
+                </label>
+            </div>
         </div>
-        <button id="sendButton" onclick="callAgent()">发送</button>
+
+        <div id="chat-window">
+            <div class="ai-message-container">
+                <div class="message ai-message">你好！我是 Agent 助手，你可以问我实时天气或未来3天预报。</div>
+            </div>
+        </div>
+
+        <div id="input-area">
+            <textarea id="promptInput" placeholder="请输入你的问题... (按 Enter 发送)" rows="2"></textarea>
+            <button id="sendButton" onclick="callAgent()">发送</button>
+        </div>
     </div>
 
-    <div id="response-container">
-        <h2>响应 (JSON):</h2>
-        <pre id="jsonResponse">... 等待请求 ...</pre>
+    <div class="debug-container">
+        <h2>MCP 监视器</h2>
+        <pre id="mcp-output">... 等待 Agent 调用 MCP ...</pre>
+
+        <h2 class="system-prompt-title">System 提示词</h2>
+        <textarea id="systemPromptInput"></textarea>
     </div>
+
 </div>
 
 <script>
+    const chatWindow = document.getElementById('chat-window');
     const promptInput = document.getElementById('promptInput');
-    // const useWebSearch = document.getElementById('useWebSearch'); // 【修改】: 不再需要单个ID
     const sendButton = document.getElementById('sendButton');
-    const jsonResponse = document.getElementById('jsonResponse');
+    const mcpOutput = document.getElementById('mcp-output');
+
+    const modelSelector = document.getElementById('modelSelector');
+    const systemPromptInput = document.getElementById('systemPromptInput');
+
+    let messageHistory = [];
+
+    // 【核心修复】: 合并 "规划" 和 "总结" 提示词
+    const DEFAULT_SYSTEM_PROMPT = "你是一个专业、简洁、口语化的天气助手，工作流程分为两步：规划和总结。" +
+        "--- 1. 规划（何时调用工具）---" +
+        "工具（WeatherTool）可用时，必须优先使用。" +
+        "如果用户只提到了城市名（例如‘广州天气’），但没有指定时间，【你应该默认查询实时天气】，设置 forecast_type 为 'now'。" +
+        "用户提到“今天”“现在”“当前”等关键词时，调用 WeatherTool，设置 forecast_type 为 'now'。" +
+        "用户提到“明天”“后天”“未来”“预报”或类似表达（如“那明天呢”）时，调用 WeatherTool，设置 forecast_type 为 '3d'。" +
+        "每次必须调用工具获取最新数据，严禁依赖历史信息或自行编造。" +
+        "--- 2. 总结（如何回答）---" +
+        "收到工具返回的 JSON 数据后，请遵循以下规则：" +
+        "严格依据数据回复，不使用任何未返回或历史信息。" +
+        "回答保持精确：" +
+        "重点：返回的数组中，第1个元素是'今天' (fxDate)，第2个元素是'明天'，第3个是'后天'。" +
+        "当用户只问“明天”时，你必须、也只能使用数组中的【第2个元素】(index 1) 回答。" +
+        "当用户只问“今天”或“现在”时，如果调用的是3d接口，你必须使用数组中的【第1个元素】(index 0) 回答。以此类推。" +
+        "不主动提供其他日期信息。" +
+        "表达简洁自然：突出天气状况、最高/最低温度等关键信息。" +
+        "避免使用专业术语，保持用户友好。" +
+        "如果数据中缺少某些信息，如实告知用户，不编造或假设。" +
+        "如果用户有其他问题，也请尽力回答。" +
+        "必须给出回复，不因数据复杂而回避。";
+
+    // 页面加载时，填充 System 提示
+    document.addEventListener('DOMContentLoaded', () => {
+        systemPromptInput.value = DEFAULT_SYSTEM_PROMPT;
+    });
+
+    promptInput.addEventListener('keydown', function(event) {
+        if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            callAgent();
+        }
+    });
+
+    function appendMessage(sender, text, metaText = null) {
+        const messageContainer = document.createElement('div');
+        messageContainer.classList.add('message-container');
+        const messageDiv = document.createElement('div');
+        messageDiv.classList.add('message');
+
+        if (sender === 'user') {
+            messageDiv.classList.add('user-message');
+            messageContainer.classList.add('user-message-container');
+        } else if (sender === 'ai') {
+            messageDiv.classList.add('ai-message');
+            messageContainer.classList.add('ai-message-container');
+        } else if (sender === 'error') {
+            messageDiv.classList.add('error-message');
+            messageContainer.classList.add('ai-message-container');
+        } else if (sender === 'loading') {
+            messageDiv.classList.add('loading-message');
+            messageDiv.id = 'loading-indicator';
+            messageContainer.classList.add('ai-message-container');
+        }
+
+        messageDiv.innerText = text;
+        messageContainer.appendChild(messageDiv);
+
+        if (metaText) {
+            const metaDiv = document.createElement('div');
+            metaDiv.classList.add('response-time');
+            metaDiv.innerText = metaText;
+            if (sender === 'user') {
+                metaDiv.style.textAlign = 'right';
+            }
+            messageContainer.appendChild(metaDiv);
+        }
+        chatWindow.appendChild(messageContainer);
+        chatWindow.scrollTop = chatWindow.scrollHeight;
+        return messageContainer;
+    }
+
+    function prettyPrintJson(jsonString) {
+        try {
+            const obj = JSON.parse(jsonString);
+            return JSON.stringify(obj, null, 2);
+        } catch (e) {
+            return jsonString;
+        }
+    }
 
     async function callAgent() {
         const query = promptInput.value;
-        if (!query) {
-            alert('请输入问题！');
+        if (!query.trim()) {
             return;
         }
 
-        // 禁用按钮，显示加载中
+        const startTime = performance.now();
         sendButton.disabled = true;
-        sendButton.innerText = '思考中...';
-        jsonResponse.innerText = '... 正在请求 ...';
+        sendButton.innerText = '...';
+        promptInput.value = '';
+        appendMessage('user', query);
+        messageHistory.push({ role: "user", content: query });
+        const loadingIndicatorContainer = appendMessage('loading', '思考中...');
+        mcpOutput.innerText = "... 正在等待 MCP 调用 ...";
 
-        // 1. 【核心修改】: 动态构建 "tools" 列表
         const toolsList = [];
-        // 1a. 获取所有 class="tool-checkbox" 的勾选框
         const toolCheckboxes = document.querySelectorAll('.tool-checkbox');
-
-        // 1b. 遍历它们
         toolCheckboxes.forEach(checkbox => {
             if (checkbox.checked) {
-                // 1c. 如果被勾选，将其 'data-toolname' 属性值添加到列表中
-                //    (dataset.toolname 对应 data-toolname="...")
                 toolsList.push(checkbox.dataset.toolname);
             }
         });
-        // (JS 结束)
 
-        // 2. 构建 ApiAgentRequest DTO
+        const modelName = modelSelector.value;
+        const systemPromptText = systemPromptInput.value;
+
+        const messagesToSend = [
+            { role: "system", content: systemPromptText },
+            ...messageHistory
+        ];
+
         const apiRequest = {
             vendor: "ALIBABA",
             request: {
-                model: "qwen-turbo", // 你可以改成 qwen-plus 或其他
-                messages: [
-                    { role: "user", content: query }
-                ]
+                model: modelName,
+                messages: messagesToSend
             },
-            tools: toolsList // 【关键】: 传入动态构建的工具列表
+            tools: toolsList
         };
 
         try {
-            // 3. 调用你的 AgentController API
-            const response = await fetch('/api/v1/agent/chat', { //
+            const response = await fetch('/api/v1/agent/chat', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
@@ -151,20 +391,49 @@
                 body: JSON.stringify(apiRequest)
             });
 
+            const endTime = performance.now();
+            const durationInSeconds = ((endTime - startTime) / 1000).toFixed(2);
+            const durationText = `耗时 ${durationInSeconds} 秒`;
             const data = await response.json();
+            chatWindow.removeChild(loadingIndicatorContainer);
 
             if (!response.ok) {
-                jsonResponse.innerText = JSON.stringify(data, null, 2);
+                const errorMsg = data.message || JSON.stringify(data);
+                appendMessage('error', '请求失败: ' + errorMsg, durationText);
+                mcpOutput.innerText = "请求失败，无MCP信息。";
+                messageHistory.pop();
             } else {
-                jsonResponse.innerText = JSON.stringify(data, null, 2);
-            }
+                const aiContent = data.message.content;
+                appendMessage('ai', aiContent, durationText);
+                messageHistory.push(data.message);
 
+                if (data.toolCallLogs && data.toolCallLogs.length > 0) {
+                    mcpOutput.innerText = "";
+                    data.toolCallLogs.forEach((log, index) => {
+                        mcpOutput.innerText += `--- MCP 调用 ${index + 1}: [${log.toolName}] ---\n\n`;
+                        mcpOutput.innerText += "1. LLM 传入参数:\n";
+                        mcpOutput.innerText += prettyPrintJson(log.requestArgs);
+                        mcpOutput.innerText += "\n\n";
+                        mcpOutput.innerText += "2. MCP 返回结果:\n";
+                        mcpOutput.innerText += prettyPrintJson(log.result);
+                        mcpOutput.innerText += "\n\n";
+                    });
+                } else {
+                    mcpOutput.innerText = "本次请求未调用MCP工具。";
+                }
+            }
         } catch (error) {
-            jsonResponse.innerText = '请求失败: \n' + error.message;
+            const endTime = performance.now();
+            const durationInSeconds = ((endTime - startTime) / 1000).toFixed(2);
+            const durationText = `耗时 ${durationInSeconds} 秒`;
+            chatWindow.removeChild(loadingIndicatorContainer);
+            appendMessage('error', '请求失败: \n' + error.message, durationText);
+            mcpOutput.innerText = "请求失败: " + error.message;
+            messageHistory.pop();
         } finally {
-            // 恢复按钮
             sendButton.disabled = false;
             sendButton.innerText = '发送';
+            promptInput.focus();
         }
     }
 </script>

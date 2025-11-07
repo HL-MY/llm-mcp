@@ -5,14 +5,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * LLM 配置属性
- *
- * @author hull
- * @since 2025/10/21 9:13
  */
 @Data
 @ConfigurationProperties(prefix = "llm")
 public class LlmProperties {
 
+    // ... (alibaba, doubao, kimi 等属性不变) ...
     private AlibabaProps alibaba = new AlibabaProps();
     private DoubaoProps doubao = new DoubaoProps();
     private KimiProps kimi = new KimiProps();
@@ -21,6 +19,7 @@ public class LlmProperties {
     private MeituanProps meituan = new MeituanProps();
     private DeepseekProps deepseek = new DeepseekProps();
     private TencentProps tencent = new TencentProps();
+    private QweatherProps qweather = new QweatherProps();
 
     @Data
     public static class AlibabaProps {
@@ -67,5 +66,15 @@ public class LlmProperties {
         private String secretId;
         private String secretKey;
         private String endpoint = "hunyuan.tencentcloudapi.com";
+    }
+
+    /**
+     * 【修改】: 移除 geoHost, 统一使用 apiHost
+     */
+    @Data
+    public static class QweatherProps {
+        private String apiKey;
+        // private String geoHost; // <-- 【删除此行】
+        private String apiHost; // Weather API Host (从 application.yml 注入)
     }
 }

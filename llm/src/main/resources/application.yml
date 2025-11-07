@@ -24,23 +24,13 @@ spring:
     import:
       - optional:nacos:${spring.application.name}-${spring.profiles.active}.${spring.cloud.nacos.config.file-extension}
 
-  # ===============================================
-  # 【新增】: Spring-AI 框架配置
-  # ===============================================
-  ai:
-    dashscope:
-      api-key: ${llm.alibaba.api-key} # 复用 Nacos 中的 Key
-      chat:
-        options:
-          # 【重要】: 这是 Agent 规划器模型
-          model: qwen-turbo
-
 # 日志配置
 logging:
   level:
     cn.jbb: debug
-    cn.jbb.service: debug
-    org.springframework.ai: debug
+    # 开启 Agent 和 Tool 的日志，便于调试
+    cn.jbb.agent: debug
+    cn.jbb.tools: debug
     org.springframework: warn
 
 ---
@@ -59,10 +49,18 @@ spring:
         server-addr: http://localhost:58663  # Nacos地址
         username: nacos
         password: Chorten20250411#
-  # 添加阿里云API密钥配置
-  ai:
-    dashscope:
-      api-key: sk-6f56c65f2bb846aabfde8dbdf8ab946d
+
+# LLM 厂商的 Key (从Nacos或本地dev获取)
+# 注意: 本地配置会覆盖 Nacos
+llm:
+  alibaba:
+    # 您的阿里 Key (用于本地测试)
+    api-key: sk-6f56c65f2bb846aabfde8dbdf8ab946d
+
+  # 【修改】: 和风天气 (QWeather) 的 Key
+  qweather:
+    api-key: c0b3a7f831e14fb8801f0ea3d77ef493
+    api-host: https://np759fwptu.re.qweatherapi.com
 
 ---
 # --- 测试环境 (test) 配置 ---
