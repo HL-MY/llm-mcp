@@ -16,11 +16,13 @@ import com.alibaba.dashscope.common.Role;
 import com.alibaba.dashscope.tools.ToolBase;
 import com.alibaba.dashscope.tools.ToolCallBase;
 import com.alibaba.dashscope.tools.ToolCallFunction;
+import com.alibaba.dashscope.utils.JsonUtils;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+import okhttp3.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 // 移除了 @Autowired
@@ -28,9 +30,11 @@ import org.slf4j.LoggerFactory;
 // 移除了 @Component
 import org.springframework.util.CollectionUtils;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -46,23 +50,32 @@ import java.util.stream.Collectors;
 public class AlibabaAgentStrategy implements AgentStrategy {
 
     private static final Logger log = LoggerFactory.getLogger(AlibabaAgentStrategy.class);
+    
+    // 阿里云DashScope API端点
+    private static final String DASHSCOPE_API_ENDPOINT = "https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation";
 
-    private final Generation generationClient;
+    private final OkHttpClient okHttpClient;
     private final ToolStrategyFactory toolFactory;
     private final ObjectMapper objectMapper;
     private final Gson gson = new Gson();
+    private final Generation generation; // 添加Generation实例
 
     // 【修复 3】: 移除 @Autowired
-    public AlibabaAgentStrategy(Generation generationClient, ToolStrategyFactory toolFactory, ObjectMapper objectMapper) {
-        if (generationClient == null) {
-            throw new IllegalStateException("Generation client is required");
+    public AlibabaAgentStrategy(OkHttpClient okHttpClient, ToolStrategyFactory toolFactory, ObjectMapper objectMapper, Generation generation) {
+        if (okHttpClient == null) {
+            throw new IllegalStateException("OkHttpClient is required");
         }
         if (toolFactory == null) {
             throw new IllegalStateException("ToolStrategyFactory is required");
         }
-        this.generationClient = generationClient;
+        this.okHttpClient = okHttpClient.newBuilder()
+                .connectTimeout(30, TimeUnit.SECONDS)
+                .readTimeout(120, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
+                .build();
         this.toolFactory = toolFactory;
         this.objectMapper = objectMapper;
+        this.generation = generation; // 初始化Generation实例
     }
 
     @Override
@@ -92,7 +105,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
                 .build();
 
         log.debug("Agent 第一次调用 Qwen (规划)... Model: {}", request.getModel());
-        GenerationResult result1 = callQwen(param1);
+        GenerationResult result1 = callQwenWithSdk(param1); // 使用SDK方式调用
         Message firstResponse = result1.getOutput().getChoices().get(0).getMessage();
         history.add(firstResponse);
 
@@ -139,7 +152,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
                 .build();
 
         log.debug("Agent 第二次调用 Qwen (总结)...");
-        GenerationResult finalResult = callQwen(param2);
+        GenerationResult finalResult = callQwenWithSdk(param2); // 使用SDK方式调用
 
         // === 8. 返回最终答案 ===
         return convertToLlmResponse(finalResult);
@@ -147,9 +160,10 @@ public class AlibabaAgentStrategy implements AgentStrategy {
 
     // --- 辅助方法 (无需修改) ---
 
-    private GenerationResult callQwen(GenerationParam param) {
+    // 使用SDK方式调用Qwen，避免Gson和Jackson的兼容性问题
+    private GenerationResult callQwenWithSdk(GenerationParam param) {
         try {
-            return generationClient.call(param);
+            return generation.call(param);
         } catch (Exception e) {
             throw new LlmException("Agent 调用阿里 Qwen API 时出错: " + e.getMessage(), e);
         }

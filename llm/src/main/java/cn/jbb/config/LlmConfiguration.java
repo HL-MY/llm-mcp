@@ -160,12 +160,21 @@ public class LlmConfiguration {
      */
     @Bean
     @ConditionalOnProperty(prefix = "llm.alibaba", name = "api-key")
-    @ConditionalOnBean({Generation.class, ToolStrategyFactory.class})
-    public AgentStrategy alibabaAgentStrategy(Generation generationClient,
+    @ConditionalOnBean({OkHttpClient.class, ToolStrategyFactory.class, Generation.class})
+    public AgentStrategy alibabaAgentStrategy(OkHttpClient okHttpClient,
                                               ToolStrategyFactory toolFactory,
-                                              ObjectMapper objectMapper) {
+                                              ObjectMapper objectMapper,
+                                              Generation generation) {
 
-        log.info("Creating AlibabaAgentStrategy bean (Conditions met: ApiKey, Generation, ToolFactory)");
-        return new AlibabaAgentStrategy(generationClient, toolFactory, objectMapper);
+        log.info("Creating AlibabaAgentStrategy bean (Conditions met: ApiKey, OkHttpClient, ToolFactory, Generation)");
+        return new AlibabaAgentStrategy(okHttpClient, toolFactory, objectMapper, generation);
+    }
+    
+    /**
+     * 添加 ObjectMapper Bean，确保在需要的地方可以注入
+     */
+    @Bean
+    public ObjectMapper objectMapper() {
+        return new ObjectMapper();
     }
 }
