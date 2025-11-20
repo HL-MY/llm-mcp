@@ -61,7 +61,23 @@ llm:
   qweather:
     api-key: c0b3a7f831e14fb8801f0ea3d77ef493
     api-host: https://np759fwptu.re.qweatherapi.com
+  tools:
+    # 示例 1: 简单的 GET 请求工具 (例如查询 IP 信息)
+    - name: "IpInfoTool"
+      description: "查询某个 IP 地址的地理位置信息。"
+      apiUrl: "http://ip-api.com/json" # 第三方免费 API
+      method: "GET" # 【关键】指定为 GET
+      parametersJson: '{"properties": {}}' # GET 请求不需要参数 Schema，或者是简单的 query param
 
+    # 示例 2: 需要鉴权的 POST 工具
+    - name: "SecureOrderSearch"
+      description: "查询受保护的订单系统。"
+      apiUrl: "http://192.168.0.7:8080/api/secure/orders"
+      method: "POST"
+      headers: # 【关键】配置鉴权头
+        Authorization: "Bearer my-secret-token-123"
+        X-Tenant-ID: "tenant_001"
+      parametersJson: '{"properties": {"orderId": {"type": "string"}}}'
 ---
 # --- 测试环境 (test) 配置 ---
 spring:

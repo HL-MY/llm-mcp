@@ -6,9 +6,6 @@ import cn.jbb.core.LlmVendor;
 
 /**
  * LLM厂商策略接口
- *
- * @author hull
- * @since 2025/10/17
  */
 public interface LlmStrategy {
     /**

@@ -18,10 +18,10 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Map; // 【优化 3】: 导入 Map
+import java.util.Map;
 
 /**
- * 【升级】: 综合天气工具 (原 QWeatherTool)
+ * 综合天气工具 (原 QWeatherTool)
  * - 支持 "实时天气" (now)
  * - 支持 "3天预报" (3d)
  *
@@ -40,19 +40,19 @@ public class QWeatherTool implements ToolStrategy {
     private final ToolDefinition toolDefinition;
     private final Gson gson = new Gson();
 
-    // 【优化 3】: 城市ID缓存字段
+    // 城市ID缓存字段
     private final Map<String, String> cityIdCache;
 
     public QWeatherTool(OkHttpClient okHttpClient,
                         ObjectMapper objectMapper,
                         LlmProperties properties,
-                        Map<String, String> cityIdCache) { // 【优化 3】: 接收缓存
+                        Map<String, String> cityIdCache) { // 接收缓存
         this.okHttpClient = okHttpClient;
         this.objectMapper = objectMapper;
         this.qweatherProps = properties.getQweather();
         this.apiKey = qweatherProps.getApiKey();
         this.toolDefinition = buildToolDefinition();
-        this.cityIdCache = cityIdCache; // 【优化 3】: 存储缓存
+        this.cityIdCache = cityIdCache; // 存储缓存
 
         if (this.apiKey == null || this.apiKey.isBlank()) {
             throw new IllegalStateException("llm.qweather.api-key 未在配置中设置");
@@ -73,8 +73,7 @@ public class QWeatherTool implements ToolStrategy {
     }
 
     /**
-     * 【升级】: 构建工具定义
-     * (此方法不变)
+     * 构建工具定义
      */
     private ToolDefinition buildToolDefinition() {
         // 1. 定义参数
@@ -103,8 +102,7 @@ public class QWeatherTool implements ToolStrategy {
     }
 
     /**
-     * 【升级】: 核心 execute 方法
-     * (此方法不变)
+     * 核心 execute 方法
      */
     @Override
     public String execute(JsonObject arguments) {
@@ -132,7 +130,7 @@ public class QWeatherTool implements ToolStrategy {
             }
             log.debug("Tool [WeatherTool] 找到 City ID: {}", cityId);
 
-            // 4. 【核心逻辑】: 根据类型调用不同的 API
+            // 4. 根据类型调用不同的 API
             if ("3d".equals(forecastType)) {
                 log.debug("Tool [WeatherTool] 执行3天预报查询...");
                 return getWeatherForecast(cityId, "3d");
@@ -149,11 +147,10 @@ public class QWeatherTool implements ToolStrategy {
 
     /**
      * 内部方法：调用和风天气 "城市搜索" API
-     * (【优化 3】: 增加缓存逻辑)
      */
     private String getCityId(String city) throws IOException {
 
-        // 【优化 3】: 1. 检查缓存
+        // 1. 检查缓存
         String cachedId = this.cityIdCache.get(city);
         if (cachedId != null) {
             log.debug("Tool [WeatherTool] 缓存命中, City ID: {}", cachedId);
@@ -180,7 +177,7 @@ public class QWeatherTool implements ToolStrategy {
                 if (locations.isArray() && !locations.isEmpty()) {
                     String id = locations.get(0).path("id").asText(null);
                     if (id != null) {
-                        // 【优化 3】: 2. 存入缓存
+                        // 2. 存入缓存
                         log.debug("Tool [WeatherTool] API 查询成功, 存入缓存: {} -> {}", city, id);
                         this.cityIdCache.put(city, id);
                         return id;
@@ -194,7 +191,6 @@ public class QWeatherTool implements ToolStrategy {
 
     /**
      * 内部方法：调用和风天气 "实时天气" API
-     * (此方法不变)
      */
     private String getWeatherData(String cityId) throws IOException {
         String url = String.format("%s/v7/weather/now?location=%s&key=%s",
@@ -231,8 +227,7 @@ public class QWeatherTool implements ToolStrategy {
     }
 
     /**
-     * 【新增】: 内部方法：调用和风天气 "N天预报" API
-     * (此方法不变)
+     * 内部方法：调用和风天气 "N天预报" API
      */
     private String getWeatherForecast(String cityId, String days) throws IOException {
         String url = String.format("%s/v7/weather/%s?location=%s&key=%s",

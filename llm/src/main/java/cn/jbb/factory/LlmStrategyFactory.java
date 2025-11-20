@@ -12,9 +12,6 @@ import java.util.stream.Collectors;
 
 /**
  * LLM策略工厂
- *
- * @author hull
- * @since 2025/10/17
  */
 public class LlmStrategyFactory {
     private final Map<LlmVendor, LlmStrategy> strategyMap;

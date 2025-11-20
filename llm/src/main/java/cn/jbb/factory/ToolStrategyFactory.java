@@ -1,12 +1,8 @@
 package cn.jbb.factory;
 
 import cn.jbb.exception.LlmException;
-import cn.jbb.tools.ToolStrategy;
-// 【新增】: 导入中立定义
 import cn.jbb.tools.ToolDefinition;
-// 【删除】: 移除阿里 SDK
-// import com.alibaba.dashscope.tools.ToolBase;
-// import org.springframework.stereotype.Component; // (已改为 @Bean)
+import cn.jbb.tools.ToolStrategy;
 
 import java.util.Collections;
 import java.util.List;
@@ -16,10 +12,6 @@ import java.util.stream.Collectors;
 
 /**
  * "工具" 策略工厂 (已解耦)
- * (此类由 LlmConfiguration 中的 @Bean 方法创建)
- *
- * @author hull
- * @since 2025/11/04
  */
 public class ToolStrategyFactory {
 
@@ -48,7 +40,7 @@ public class ToolStrategyFactory {
     }
 
     /**
-     * 【修改】: 根据工具名称列表, 获取 *中立的* "定义" 列表
+     * 根据工具名称列表, 获取 *中立的* "定义" 列表
      * (此方法供 AgentStrategy 调用, 用于将定义"翻译"给LLM)
      *
      * @param toolNames API 调用者指定的工具列表 (例如 ["QWeatherTool"])

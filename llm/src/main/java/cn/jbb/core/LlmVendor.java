@@ -2,9 +2,6 @@ package cn.jbb.core;
 
 /**
  * 大语言模型厂商枚举
- *
- * @author hull
- * @since 2025/10/17 18:06
  */
 public enum LlmVendor {
     ALIBABA("alibaba"),

@@ -8,11 +8,15 @@ import cn.jbb.factory.ToolStrategyFactory;
 import cn.jbb.service.AgentService;
 import cn.jbb.service.LlmService;
 import cn.jbb.strategy.LlmStrategy;
+import cn.jbb.tools.ToolDefinition;
 import cn.jbb.tools.ToolStrategy;
+import cn.jbb.tools.impl.GenericApiTool;
 import cn.jbb.tools.impl.QWeatherTool;
 import com.alibaba.dashscope.aigc.generation.Generation;
 import com.alibaba.dashscope.utils.Constants;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.tencentcloudapi.common.Credential;
 import com.tencentcloudapi.common.profile.ClientProfile;
 import com.tencentcloudapi.common.profile.HttpProfile;
@@ -29,8 +33,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
 
 import jakarta.annotation.PostConstruct;
+
+import java.util.ArrayList;
 import java.util.List;
-// 【优化 3】: 导入 Map 和 ConcurrentHashMap 用于缓存
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -128,12 +133,48 @@ public class LlmConfiguration {
     // --- 3. Agent 智能网关的 Bean (增加依赖) ---
 
     @Bean
-    public ToolStrategyFactory toolStrategyFactory(List<ToolStrategy> strategies) {
-        log.info("Creating ToolStrategyFactory with {} strategies.", strategies.size());
-        if (log.isDebugEnabled()) {
-            strategies.forEach(s -> log.debug("Found ToolStrategy: {}", s.getClass().getName()));
+    public ToolStrategyFactory toolStrategyFactory(List<ToolStrategy> strategies,
+                                                   LlmProperties properties,
+                                                   OkHttpClient okHttpClient,
+                                                   ObjectMapper objectMapper) {
+
+        // 1. 先把已有的 Bean (如 QWeatherTool) 加进去
+        List<ToolStrategy> allStrategies = new ArrayList<>(strategies);
+
+        // 2. 动态加载配置文件里的通用工具
+        if (properties.getTools() != null) {
+            Gson gson = new Gson(); // 用 Gson 解析 Schema 字符串
+
+            for (LlmProperties.GenericToolConfig config : properties.getTools()) {
+                try {
+                    // 构建 ToolDefinition
+                    JsonObject props = gson.fromJson(config.getParametersJson(), JsonObject.class);
+                    ToolDefinition def = ToolDefinition.builder()
+                            .toolName(config.getName())
+                            .description(config.getDescription())
+                            .properties(props)
+                            .build();
+
+                    // 创建通用工具实例
+                    GenericApiTool genericTool = new GenericApiTool(
+                            config.getName(),
+                            def,
+                            config.getApiUrl(),
+                            config.getMethod(),
+                            config.getHeaders(),
+                            okHttpClient
+                    );
+
+                    allStrategies.add(genericTool);
+                    log.info("已加载通用 API 工具: [{}] -> {}", config.getName(), config.getApiUrl());
+
+                } catch (Exception e) {
+                    log.error("加载工具 [{}] 失败: {}", config.getName(), e.getMessage());
+                }
+            }
         }
-        return new ToolStrategyFactory(strategies);
+
+        return new ToolStrategyFactory(allStrategies);
     }
 
     @Bean
@@ -167,7 +208,7 @@ public class LlmConfiguration {
         return new AlibabaAgentStrategy(okHttpClient, toolFactory, objectMapper, generation);
     }
 
-    // --- 【优化 3】: 天气工具缓存 ---
+    // --- 天气工具缓存 ---
     @Bean("cityIdCache")
     public Map<String, String> cityIdCache() {
         // 创建一个线程安全的 Map 作为缓存
@@ -175,7 +216,7 @@ public class LlmConfiguration {
     }
 
     /**
-     * 【修改】: Bean 名称改为 weatherTool
+     * Bean 名称改为 weatherTool
      */
     @Bean("weatherTool") // <-- Bean 名称
     @ConditionalOnProperty(prefix = "llm.qweather", name = "api-key")
@@ -183,9 +224,9 @@ public class LlmConfiguration {
     public ToolStrategy weatherTool(OkHttpClient okHttpClient,
                                     ObjectMapper objectMapper,
                                     LlmProperties properties,
-                                    Map<String, String> cityIdCache) { // <-- 【优化 3】: 注入缓存
+                                    Map<String, String> cityIdCache) { // 注入缓存
         log.info("Creating QWeatherTool bean (Conditions met: ApiKey, OkHttpClient, CityCache)");
-        // 【优化 3】: 将缓存传递给工具
+        // 将缓存传递给工具
         return new QWeatherTool(okHttpClient, objectMapper, properties, cityIdCache);
     }
 }

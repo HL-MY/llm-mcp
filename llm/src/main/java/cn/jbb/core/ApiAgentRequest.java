@@ -11,7 +11,6 @@ import java.util.List;
 
 /**
  * 统一 Agent API 的请求体
- * (镜像 ApiChatRequest)
  */
 @Data
 @NoArgsConstructor
@@ -20,14 +19,14 @@ public class ApiAgentRequest implements Serializable {
     private static final long serialVersionUID = 1L;
 
     @NotNull(message = "厂商标识不能为空")
-    private LlmVendor vendor; // (复用)
+    private LlmVendor vendor;
 
     @NotNull(message = "请求内容不能为空")
     @Valid
-    private LlmRequest request; // (复用)
+    private LlmRequest request;
 
     /**
-     * 【核心】: 本次调用允许 Agent 使用的工具列表
+     * 本次调用允许 Agent 使用的工具列表
      * (传入工具的唯一名称，例如: ["WebSearch"])
      * 如果不传或传空列表，则不启用任何工具，实现 "正常对话"。
      */

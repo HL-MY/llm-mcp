@@ -23,8 +23,8 @@ import com.alibaba.dashscope.tools.ToolFunction;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.gson.Gson;
-import com.google.gson.JsonElement; // 【优化 1】: 导入
-import com.google.gson.JsonObject; // 【优化 1】: 导入
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import okhttp3.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,7 +46,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
 
     private static final Logger log = LoggerFactory.getLogger(AlibabaAgentStrategy.class);
 
-    // 【优化 2】: 定义重试次数
+    // 定义重试次数
     private static final int MAX_SUMMARIZATION_RETRY = 2; // 总共尝试2次 (1次 + 1次重试)
 
     private final OkHttpClient okHttpClient;
@@ -81,7 +81,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
     }
 
     /**
-     * 【核心】: 编排 LLM 和 Tool 的聊天
+     * 编排 LLM 和 Tool 的聊天
      */
     @Override
     public LlmResponse chatWithTools(LlmRequest request, List<String> toolNames) {
@@ -117,7 +117,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
 
         log.debug("Qwen 决定调用 {} 个工具...", firstResponse.getToolCalls().size());
 
-        // 【优化 1】: 获取最后一句用户提问, 用于辅助智能过滤
+        // 获取最后一句用户提问, 用于辅助智能过滤
         String lastUserQuery = getLastUserQuery(request);
 
         List<LlmResponse.ToolCallLog> toolCallLogs = new ArrayList<>();
@@ -159,13 +159,13 @@ public class AlibabaAgentStrategy implements AgentStrategy {
             toolCallLogs.add(LlmResponse.ToolCallLog.builder()
                     .toolName(toolName)
                     .requestArgs(requestArgs)
-                    .result(finalToolResult) // <-- 【优化 1】: 使用过滤后的结果
+                    .result(finalToolResult)
                     .build());
 
             Message toolMessage = Message.builder()
                     .role(Role.TOOL.getValue())
                     .toolCallId(toolCall.getId())
-                    .content(finalToolResult) // <-- 【优化 1】: 使用过滤后的结果
+                    .content(finalToolResult)
                     .build();
             history.add(toolMessage);
         }
@@ -215,15 +215,14 @@ public class AlibabaAgentStrategy implements AgentStrategy {
         return finalResponse;
     }
 
-    // --- 【优化 1】: 新增辅助方法 ---
+    // --- 新增辅助方法 ---
 
     /**
      * 获取最后一次用户提问
      */
     private String getLastUserQuery(LlmRequest request) {
         return request.getMessages().stream()
-                // 【修复 1】: "user" 应该是一个字符串字面量, 而不是静态常量
-                .filter(msg -> "user".equals(msg.getRole()))
+                        .filter(msg -> "user".equals(msg.getRole()))
                 // 寻找最后一个 (reduce)
                 .reduce((first, second) -> second)
                 .map(LlmRequest.Message::getContent)
@@ -231,7 +230,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
     }
 
     /**
-     * 【优化 1】: "智能 MCP" 核心
+     * "智能 MCP" 核心
      * 过滤3天天气预报, 只返回 LLM 需要的数据
      */
     private String filterWeatherForecast(String jsonResult, String userQuery) {
@@ -273,7 +272,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
                 JsonObject targetData = root.getAsJsonArray().get(targetIndex).getAsJsonObject();
                 String filteredJson = gson.toJson(targetData);
                 log.info("智能 MCP: 成功过滤数据! 原始: {}... , 过滤后: {}", jsonResult.substring(0, 20), filteredJson);
-                // 【重要】: 把单条数据也包装成数组, 否则 LLM 可能会混淆
+                // 把单条数据也包装成数组, 否则 LLM 可能会混淆
                 // return filteredJson;
                 return "[" + filteredJson + "]"; // 返回 [ { "fxDate": "..." } ]
             } else {
@@ -315,14 +314,12 @@ public class AlibabaAgentStrategy implements AgentStrategy {
         try {
             return generation.call(param);
         } catch (Exception e) {
-            // 【修改】: 捕获SDK异常
-            throw new LlmException("Agent 调用阿里 Qwen API 时出错: " + e.getMessage(), e);
+                throw new LlmException("Agent 调用阿里 Qwen API 时出错: " + e.getMessage(), e);
         }
     }
 
     private List<Message> convertToSdkMessages(LlmRequest request) {
-        // 【健壮性】: 过滤掉空的或无效的 Message
-        return request.getMessages().stream()
+            return request.getMessages().stream()
                 .filter(msg -> msg.getRole() != null && !msg.getRole().isEmpty() &&
                         msg.getContent() != null && !msg.getContent().isEmpty())
                 .map(msg -> Message.builder()
@@ -343,12 +340,11 @@ public class AlibabaAgentStrategy implements AgentStrategy {
             com.alibaba.dashscope.aigc.generation.GenerationOutput.Choice choice = sdkResult.getOutput().getChoices().get(0);
             Message sdkMessage = choice.getMessage();
 
-            // 【健 prowess】: 阿里可能返回空的 message（例如内容审核）
+            // 阿里可能返回空的 message（例如内容审核）
             if (sdkMessage == null) {
                 log.warn("阿里 Agent API 返回了空的 Message。 FinishReason: {}", choice.getFinishReason());
                 LlmResponse.Message emptyMessage = LlmResponse.Message.builder()
                         .role(Role.ASSISTANT.getValue())
-                        // 【优化 2】: 此处不应返回 "过滤", 而是返回空, 由上层判断是否重试
                         .content("")
                         .build();
 

@@ -6,7 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.io.Serializable;
-import java.util.List; // 【新增】
+import java.util.List;
 
 /**
  * 统一的大语言模型响应对象 (DTO)
@@ -26,7 +26,6 @@ public class LlmResponse implements Serializable {
     private FinishReason finishReason;
     private Usage usage;
 
-    // 【新增】: 工具调用日志
     private List<ToolCallLog> toolCallLogs;
 
     private String rawResponse;
@@ -57,7 +56,7 @@ public class LlmResponse implements Serializable {
     }
 
     /**
-     * 【新增】: 内部类, 用于存放单次工具调用的日志
+     * 内部类, 用于存放单次工具调用的日志
      */
     @Data
     @Builder

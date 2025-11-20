@@ -1,24 +1,19 @@
 package cn.jbb.service;
 
 import cn.jbb.agent.AgentStrategy;
-import cn.jbb.core.LlmRequest; // (复用)
-import cn.jbb.core.LlmResponse; // (复用)
-import cn.jbb.core.LlmVendor; // (复用)
-import cn.jbb.exception.LlmException; // (复用)
-import cn.jbb.factory.AgentStrategyFactory; // (依赖 Agent 工厂)
+import cn.jbb.core.LlmRequest;
+import cn.jbb.core.LlmResponse;
+import cn.jbb.core.LlmVendor;
+import cn.jbb.exception.LlmException;
+import cn.jbb.factory.AgentStrategyFactory;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
 
 import java.util.List;
 
 /**
  * Agent 统一服务入口
- * (镜像 LlmService)
- *
- * @author hull
- * @since 2025/11/04
  */
 @Slf4j
 public class AgentService {
@@ -31,11 +26,10 @@ public class AgentService {
     }
 
     /**
-     * 【核心】: 接收来自 Controller 的调用
+     * 接收来自 Controller 的调用
      */
     public LlmResponse chat(LlmVendor vendor, LlmRequest request, List<String> toolNames) {
         long startTime = System.currentTimeMillis();
-        // (复用你 LlmService 的日志风格)
         log.info("Agent 请求开始. Vendor: [{}], Model: [{}], Tools: {}", vendor, request.getModel(), toolNames);
 
         if (log.isDebugEnabled()) {
@@ -49,8 +43,7 @@ public class AgentService {
         try {
             AgentStrategy strategy = factory.getStrategy(vendor);
 
-            // 【关键】调用 AgentStrategy 的 chatWithTools
-            LlmResponse response = strategy.chatWithTools(request, toolNames);
+                LlmResponse response = strategy.chatWithTools(request, toolNames);
 
             long duration = System.currentTimeMillis() - startTime;
 
@@ -61,7 +54,7 @@ public class AgentService {
             }
 
             return response;
-        } catch (LlmException e) { // (复用你 LlmService 的异常处理)
+        } catch (LlmException e) {
             log.error("Agent 业务逻辑异常. Vendor: [{}], Model: [{}], Error: {}", vendor, request.getModel(), e.getMessage());
             try {
                 log.error("Agent 异常请求 (JSON): {}", objectMapper.writeValueAsString(request), e);
@@ -69,7 +62,7 @@ public class AgentService {
                 log.error("序列化失败的 Agent 异常请求: {}", request.toString(), jsonE);
             }
             throw e;
-        } catch (Exception e) { // (复用你 LlmService 的异常处理)
+        } catch (Exception e) {
             long duration = System.currentTimeMillis() - startTime;
             log.error("Agent 请求发生未知错误. Vendor: [{}], Model: [{}], Duration: [{}ms]", vendor, request.getModel(), duration);
             try {

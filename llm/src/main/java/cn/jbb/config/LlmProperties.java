@@ -3,6 +3,10 @@ package cn.jbb.config;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
 /**
  * LLM 配置属性
  */
@@ -20,6 +24,10 @@ public class LlmProperties {
     private DeepseekProps deepseek = new DeepseekProps();
     private TencentProps tencent = new TencentProps();
     private QweatherProps qweather = new QweatherProps();
+
+    // 在 LlmProperties 类中新增
+    private List<GenericToolConfig> tools = new ArrayList<>();
+
 
     @Data
     public static class AlibabaProps {
@@ -68,13 +76,20 @@ public class LlmProperties {
         private String endpoint = "hunyuan.tencentcloudapi.com";
     }
 
-    /**
-     * 【修改】: 移除 geoHost, 统一使用 apiHost
-     */
+
     @Data
     public static class QweatherProps {
         private String apiKey;
-        // private String geoHost; // <-- 【删除此行】
-        private String apiHost; // Weather API Host (从 application.yml 注入)
+        private String apiHost;
+    }
+
+    @Data
+    public static class GenericToolConfig {
+        private String name;
+        private String description;
+        private String apiUrl;
+        private String method = "POST"; // 默认为 POST，支持配置 "GET"
+        private Map<String, String> headers; // 支持配置 header，如 Authorization
+        private String parametersJson;
     }
 }

@@ -9,8 +9,6 @@ import jakarta.validation.constraints.NotNull;
 import java.io.Serializable;
 
 /**
- * @author hull
- * @since 2025/10/21
  * 统一聊天API的请求体
  * 封装了厂商和实际请求
  */

@@ -11,9 +11,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * LLM 统一 API 入口
- *
- * @author hull
- * @since 2025/10/21
  */
 @RestController
 @RequestMapping("/api/v1/llm")

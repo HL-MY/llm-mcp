@@ -1,17 +1,14 @@
-package cn.jbb.agent; // (建议新建 'agent' 包)
+package cn.jbb.agent;
 
-import cn.jbb.core.LlmRequest; // (复用)
-import cn.jbb.core.LlmResponse; // (复用)
-import cn.jbb.core.LlmVendor; // (复用)
+import cn.jbb.core.LlmRequest;
+import cn.jbb.core.LlmResponse;
+import cn.jbb.core.LlmVendor;
 
 import java.util.List;
 
 /**
  * "Agent" 策略接口
  * 负责编排 LLM 和 Tool
- *
- * @author hull
- * @since 2025/11/04
  */
 public interface AgentStrategy {
     /**

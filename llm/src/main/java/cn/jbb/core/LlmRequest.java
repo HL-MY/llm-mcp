@@ -8,9 +8,6 @@ import java.util.Map;
 
 /**
  * 统一的大语言模型请求对象 (DTO)
- *
- * @author hull
- * @since 2025/10/17
  */
 @Data
 @Builder
