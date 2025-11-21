@@ -8,7 +8,7 @@ import com.google.gson.JsonObject;
  */
 public interface ToolStrategy {
     /**
-     * 工具的唯一名称 (例如 "QWeatherTool", "DatabaseQuery")
+     * 工具的唯一名称
      */
     String getToolName();
 

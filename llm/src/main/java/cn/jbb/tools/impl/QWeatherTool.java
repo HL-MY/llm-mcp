@@ -12,24 +12,25 @@ import okhttp3.Request;
 import okhttp3.Response;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 综合天气工具 (原 QWeatherTool)
- * - 支持 "实时天气" (now)
- * - 支持 "3天预报" (3d)
- *
- * (此类由 LlmConfiguration 中的 @Bean 方法创建)
+ * 综合天气工具
+ * 改造：使用 @Component 自动注册，并内置缓存
  */
+@Component
+@ConditionalOnProperty(prefix = "llm.qweather", name = "api-key") // 只有配置了Key才加载
 public class QWeatherTool implements ToolStrategy {
 
     private static final Logger log = LoggerFactory.getLogger(QWeatherTool.class);
-
     public static final String TOOL_NAME = "WeatherTool";
 
     private final OkHttpClient okHttpClient;
@@ -39,20 +40,20 @@ public class QWeatherTool implements ToolStrategy {
     private final ToolDefinition toolDefinition;
     private final Gson gson = new Gson();
 
-    // 城市ID缓存字段
-    private final Map<String, String> cityIdCache;
+    // 缓存直接在内部自行管理，不再需要外部 Bean
+    private final Map<String, String> cityIdCache = new ConcurrentHashMap<>();
 
+    // Spring 会自动注入这些组件
     public QWeatherTool(OkHttpClient okHttpClient,
                         ObjectMapper objectMapper,
-                        LlmProperties properties,
-                        Map<String, String> cityIdCache) { // 接收缓存
+                        LlmProperties properties) {
         this.okHttpClient = okHttpClient;
         this.objectMapper = objectMapper;
         this.qweatherProps = properties.getQweather();
         this.apiKey = qweatherProps.getApiKey();
         this.toolDefinition = buildToolDefinition();
-        this.cityIdCache = cityIdCache; // 存储缓存
 
+        // 简单的参数校验
         if (this.apiKey == null || this.apiKey.isBlank()) {
             throw new IllegalStateException("llm.qweather.api-key 未在配置中设置");
         }
@@ -71,9 +72,6 @@ public class QWeatherTool implements ToolStrategy {
         return this.toolDefinition;
     }
 
-    /**
-     * 构建工具定义
-     */
     private ToolDefinition buildToolDefinition() {
         JsonObject properties = new JsonObject();
 
@@ -98,19 +96,13 @@ public class QWeatherTool implements ToolStrategy {
                 .build();
     }
 
-    /**
-     * 核心 execute 方法
-     */
     @Override
     public String execute(JsonObject arguments) {
-
-        // 1. 获取 "city" 参数 (必需)
         if (!arguments.has("city")) {
             return "{\"error\": \"参数 'city' 不能为空\"}";
         }
         String city = arguments.get("city").getAsString();
 
-        // 2. 获取 "forecast_type" (可选, 默认为 "now")
         String forecastType = "now";
         if (arguments.has("forecast_type") && !arguments.get("forecast_type").isJsonNull()) {
             forecastType = arguments.get("forecast_type").getAsString();
@@ -119,20 +111,15 @@ public class QWeatherTool implements ToolStrategy {
         log.debug("WeatherTool 执行: {}, 类型: {}", city, forecastType);
 
         try {
-            // 3. (不变) 先获取 City ID
             String cityId = getCityId(city);
             if (cityId == null) {
                 log.warn("Tool [WeatherTool] 无法找到城市ID: {}", city);
                 return "{\"error\": \"找不到城市: " + city + "\"}";
             }
-            log.debug("找到 City ID: {}", cityId);
 
-            // 4. 根据类型调用不同的 API
             if ("3d".equals(forecastType)) {
-                log.debug("执行3天预报查询");
                 return getWeatherForecast(cityId, "3d");
             } else {
-                log.debug("执行实时天气查询");
                 return getWeatherData(cityId);
             }
 
@@ -142,15 +129,10 @@ public class QWeatherTool implements ToolStrategy {
         }
     }
 
-    /**
-     * 内部方法：调用和风天气 "城市搜索" API
-     */
     private String getCityId(String city) throws IOException {
-
-        // 1. 检查缓存
+        // 1. 检查本地缓存
         String cachedId = this.cityIdCache.get(city);
         if (cachedId != null) {
-            log.debug("缓存命中, City ID: {}", cachedId);
             return cachedId;
         }
 
@@ -158,93 +140,57 @@ public class QWeatherTool implements ToolStrategy {
         String url = String.format("%s/geo/v2/city/lookup?location=%s&key=%s",
                 qweatherProps.getApiHost(), encodedCity, this.apiKey);
 
-        log.debug("GeoAPI 请求 URL");
-
         Request request = new Request.Builder().url(url).get().build();
 
         try (Response response = okHttpClient.newCall(request).execute()) {
             if (!response.isSuccessful() || response.body() == null) {
-                log.error("GeoAPI 请求失败, HTTP Code: {}", response.code());
                 throw new IOException("GeoAPI 请求失败: " + response.code());
             }
-
             JsonNode root = objectMapper.readTree(response.body().string());
             if ("200".equals(root.path("code").asText())) {
                 JsonNode locations = root.path("location");
                 if (locations.isArray() && !locations.isEmpty()) {
                     String id = locations.get(0).path("id").asText(null);
                     if (id != null) {
-                        // 2. 存入缓存
-                        log.debug("API 查询成功, 存入缓存: {} -> {}", city, id);
-                        this.cityIdCache.put(city, id);
+                        this.cityIdCache.put(city, id); // 写入缓存
                         return id;
                     }
                 }
             }
-            log.warn("GeoAPI 业务错误: code={}, city={}", root.path("code").asText(), city);
             return null;
         }
     }
 
-    /**
-     * 内部方法：调用和风天气 "实时天气" API
-     */
     private String getWeatherData(String cityId) throws IOException {
         String url = String.format("%s/v7/weather/now?location=%s&key=%s",
                 qweatherProps.getApiHost(), cityId, this.apiKey);
-
-        log.debug("WeatherAPI (now) 请求 URL");
-
         Request request = new Request.Builder().url(url).get().build();
-
         try (Response response = okHttpClient.newCall(request).execute()) {
-            if (!response.isSuccessful() || response.body() == null) {
-                log.error("WeatherAPI(now) 请求失败, HTTP Code: {}", response.code());
-                throw new IOException("WeatherAPI(now) 请求失败: " + response.code());
-            }
-
+            if (!response.isSuccessful() || response.body() == null) throw new IOException("API Error");
             String responseBody = response.body().string();
             JsonNode root = objectMapper.readTree(responseBody);
-
             if ("200".equals(root.path("code").asText())) {
-                // 只返回关键信息给LLM
                 JsonNode now = root.path("now");
                 JsonObject result = new JsonObject();
                 result.addProperty("temp", now.path("temp").asText());
                 result.addProperty("text", now.path("text").asText());
                 result.addProperty("windDir", now.path("windDir").asText());
-                result.addProperty("windScale", now.path("windScale").asText());
                 result.addProperty("humidity", now.path("humidity").asText());
                 return gson.toJson(result);
-            } else {
-                log.warn("WeatherAPI(now) 业务错误: code={}", root.path("code").asText());
-                return "{\"error\": \"获取实时天气失败\", \"qweather_code\": \"" + root.path("code").asText() + "\"}";
             }
+            return "{\"error\": \"获取实时天气失败\"}";
         }
     }
 
-    /**
-     * 内部方法：调用和风天气 "N天预报" API
-     */
     private String getWeatherForecast(String cityId, String days) throws IOException {
         String url = String.format("%s/v7/weather/%s?location=%s&key=%s",
                 qweatherProps.getApiHost(), days, cityId, this.apiKey);
-
-        log.debug("WeatherAPI ({}) 请求 URL", days);
-
         Request request = new Request.Builder().url(url).get().build();
-
         try (Response response = okHttpClient.newCall(request).execute()) {
-            if (!response.isSuccessful() || response.body() == null) {
-                log.error("WeatherAPI({}) 请求失败, HTTP Code: {}", days, response.code());
-                throw new IOException("WeatherAPI(" + days + ") 请求失败: " + response.code());
-            }
-
+            if (!response.isSuccessful() || response.body() == null) throw new IOException("API Error");
             String responseBody = response.body().string();
             JsonNode root = objectMapper.readTree(responseBody);
-
             if ("200".equals(root.path("code").asText())) {
-                // 预报API返回的是 "daily" 数组, 我们只提取关键信息
                 JsonNode daily = root.path("daily");
                 if (daily.isArray()) {
                     JsonObject[] results = new JsonObject[daily.size()];
@@ -255,18 +201,13 @@ public class QWeatherTool implements ToolStrategy {
                         result.addProperty("tempMax", day.path("tempMax").asText());
                         result.addProperty("tempMin", day.path("tempMin").asText());
                         result.addProperty("textDay", day.path("textDay").asText());
-                        result.addProperty("textNight", day.path("textNight").asText());
-                        result.addProperty("windDirDay", day.path("windDirDay").asText());
-                        result.addProperty("windScaleDay", day.path("windScaleDay").asText());
                         results[i] = result;
                     }
                     return gson.toJson(results);
                 }
                 return "[]";
-            } else {
-                log.warn("WeatherAPI({}) 业务错误: code={}", days, root.path("code").asText());
-                return "{\"error\": \"获取天气预报失败\", \"qweather_code\": \"" + root.path("code").asText() + "\"}";
             }
+            return "{\"error\": \"获取天气预报失败\"}";
         }
     }
 }

@@ -5,7 +5,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 /**
  * LLM 配置属性
@@ -24,8 +23,6 @@ public class LlmProperties {
     private TencentProps tencent = new TencentProps();
     private QweatherProps qweather = new QweatherProps();
 
-    // 通用工具列表配置
-    private List<GenericToolConfig> tools = new ArrayList<>();
 
     private AuthProps auth = new AuthProps();
 
@@ -75,7 +72,6 @@ public class LlmProperties {
     public static class TencentProps {
         private String secretId;
         private String secretKey;
-        // 修改：添加协议头，防止 OkHttp 报错
         private String endpoint = "https://api.hunyuan.cloud.tencent.com/v1";
     }
 
@@ -83,16 +79,6 @@ public class LlmProperties {
     public static class QweatherProps {
         private String apiKey;
         private String apiHost;
-    }
-
-    @Data
-    public static class GenericToolConfig {
-        private String name;
-        private String description;
-        private String apiUrl;
-        private String method = "POST";
-        private Map<String, String> headers;
-        private String parametersJson;
     }
 
     @Data

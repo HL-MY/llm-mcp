@@ -11,16 +11,14 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * "工具" 策略工厂 (已解耦)
+ * "工具" 策略工厂
  */
 public class ToolStrategyFactory {
 
-    // K: toolName (String), V: 对应的策略实现 (ToolStrategy)
     private final Map<String, ToolStrategy> strategyMap;
 
     /**
      * 构造函数由Spring调用，自动注入所有 ToolStrategy 类型的Bean
-     * (例如 QWeatherTool)
      */
     public ToolStrategyFactory(List<ToolStrategy> strategies) {
         this.strategyMap = strategies.stream()
@@ -33,7 +31,6 @@ public class ToolStrategyFactory {
     public ToolStrategy getStrategy(String toolName) {
         ToolStrategy strategy = strategyMap.get(toolName);
         if (strategy == null) {
-            // 当 Agent 试图调用一个未注册的工具时，抛出异常
             throw new LlmException("未找到或不支持的 Tool: " + toolName + ". 当前支持的工具: " + strategyMap.keySet());
         }
         return strategy;
