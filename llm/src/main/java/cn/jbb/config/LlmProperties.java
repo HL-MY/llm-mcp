@@ -14,7 +14,6 @@ import java.util.Map;
 @ConfigurationProperties(prefix = "llm")
 public class LlmProperties {
 
-    // ... (alibaba, doubao, kimi 等属性不变) ...
     private AlibabaProps alibaba = new AlibabaProps();
     private DoubaoProps doubao = new DoubaoProps();
     private KimiProps kimi = new KimiProps();
@@ -27,6 +26,8 @@ public class LlmProperties {
 
     // 在 LlmProperties 类中新增
     private List<GenericToolConfig> tools = new ArrayList<>();
+
+    private AuthProps auth = new AuthProps();
 
 
     @Data
@@ -91,5 +92,25 @@ public class LlmProperties {
         private String method = "POST"; // 默认为 POST，支持配置 "GET"
         private Map<String, String> headers; // 支持配置 header，如 Authorization
         private String parametersJson;
+    }
+
+    @Data
+    public static class AuthProps {
+        /**
+         * 是否开启鉴权 (默认关闭，方便本地调试)
+         */
+        private boolean enabled = false;
+
+        /**
+         * 系统颁发的 API Key (客户端必须在 Header 中携带)
+         * 建议格式: sk-xxxxxxxx
+         */
+        private String apiKey;
+
+        /**
+         * IP 白名单列表
+         * 如果列表为空，则不限制 IP
+         */
+        private List<String> ipWhitelist = new ArrayList<>();
     }
 }

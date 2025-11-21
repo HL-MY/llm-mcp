@@ -58,7 +58,7 @@ public class GenericApiTool implements ToolStrategy {
 
     @Override
     public String execute(JsonObject arguments) {
-        log.info("通用工具 [{}] 开始调用外部 API: {}, Method: {}", toolName, targetApiUrl, method);
+        log.info("调用外部 API: {}, Method: {}", targetApiUrl, method);
 
          Request.Builder requestBuilder = new Request.Builder();
 

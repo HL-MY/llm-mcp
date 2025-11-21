@@ -85,13 +85,13 @@ public class AlibabaAgentStrategy implements AgentStrategy {
      */
     @Override
     public LlmResponse chatWithTools(LlmRequest request, List<String> toolNames) {
-        log.debug("Alibaba Agent 开始处理... 允许的工具: {}", toolNames);
+        log.debug("Alibaba Agent 开始处理, 工具数: {}", toolNames != null ? toolNames.size() : 0);
 
         List<ToolDefinition> neutralTools = toolFactory.getSpecificToolDefinitions(toolNames);
         List<ToolBase> alibabaTools = convertToAlibabaTools(neutralTools);
 
         if (alibabaTools.isEmpty()) {
-            log.debug("本次调用未指定工具，将执行正常对话。");
+            log.debug("未指定工具，执行正常对话");
         }
 
         // history 中已包含来自前端的 "规划+总结" System 提示
@@ -104,7 +104,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
                 .resultFormat(GenerationParam.ResultFormat.MESSAGE)
                 .build();
 
-        log.debug("Agent 第一次调用 Qwen (规划)... Model: {}", request.getModel());
+        log.debug("第一次调用 Qwen (规划), Model: {}", request.getModel());
         GenerationResult result1 = callQwenWithSdk(param1);
         Message firstResponse = result1.getOutput().getChoices().get(0).getMessage();
         history.add(firstResponse);
@@ -115,7 +115,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
             return convertToLlmResponse(result1, null);
         }
 
-        log.debug("Qwen 决定调用 {} 个工具...", firstResponse.getToolCalls().size());
+        log.debug("Qwen 决定调用 {} 个工具", firstResponse.getToolCalls().size());
 
         // 获取最后一句用户提问, 用于辅助智能过滤
         String lastUserQuery = getLastUserQuery(request);
@@ -135,7 +135,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
             String requestArgs = toolCall.getFunction().getArguments();
             String toolResultJson;
 
-            log.debug("Qwen 请求调用工具: {}", toolName);
+            log.debug("调用工具: {}", toolName);
 
             try {
                 ToolStrategy tool = toolFactory.getStrategy(toolName);
@@ -150,7 +150,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
             // 【优化 1】: "智能 MCP" - 在 Java 端过滤数据, 防止 LLM 答错
             String finalToolResult;
             if ("WeatherTool".equals(toolName) && requestArgs.contains("3d")) {
-                log.debug("智能 MCP: 检测到 WeatherTool (3d) 调用, 尝试根据用户查询 [{}] 过滤数据...", lastUserQuery);
+                log.debug("智能 MCP: 检测到 WeatherTool (3d) 调用, 根据用户查询 [{}] 过滤数据", lastUserQuery);
                 finalToolResult = filterWeatherForecast(toolResultJson, lastUserQuery);
             } else {
                 finalToolResult = toolResultJson;
@@ -180,7 +180,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
                 .resultFormat(GenerationParam.ResultFormat.MESSAGE)
                 .build();
 
-        log.debug("Agent 第二次调用 Qwen (总结)...");
+        log.debug("第二次调用 Qwen (总结)");
 
         // 【优化 2】: 实现"罢工"自动重试
         LlmResponse finalResponse = null;

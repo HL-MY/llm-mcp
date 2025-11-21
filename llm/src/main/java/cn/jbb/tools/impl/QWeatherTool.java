@@ -119,7 +119,7 @@ public class QWeatherTool implements ToolStrategy {
             forecastType = arguments.get("forecast_type").getAsString();
         }
 
-        log.debug("Tool [WeatherTool] GATT: {}, city: {}, type: {}", TOOL_NAME, city, forecastType);
+        log.debug("WeatherTool 执行: {}, 类型: {}", city, forecastType);
 
         try {
             // 3. (不变) 先获取 City ID
@@ -128,14 +128,14 @@ public class QWeatherTool implements ToolStrategy {
                 log.warn("Tool [WeatherTool] 无法找到城市ID: {}", city);
                 return "{\"error\": \"找不到城市: " + city + "\"}";
             }
-            log.debug("Tool [WeatherTool] 找到 City ID: {}", cityId);
+            log.debug("找到 City ID: {}", cityId);
 
             // 4. 根据类型调用不同的 API
             if ("3d".equals(forecastType)) {
-                log.debug("Tool [WeatherTool] 执行3天预报查询...");
+                log.debug("执行3天预报查询");
                 return getWeatherForecast(cityId, "3d");
             } else {
-                log.debug("Tool [WeatherTool] 执行实时天气查询...");
+                log.debug("执行实时天气查询");
                 return getWeatherData(cityId);
             }
 
@@ -153,7 +153,7 @@ public class QWeatherTool implements ToolStrategy {
         // 1. 检查缓存
         String cachedId = this.cityIdCache.get(city);
         if (cachedId != null) {
-            log.debug("Tool [WeatherTool] 缓存命中, City ID: {}", cachedId);
+            log.debug("缓存命中, City ID: {}", cachedId);
             return cachedId;
         }
 
@@ -161,7 +161,7 @@ public class QWeatherTool implements ToolStrategy {
         String url = String.format("%s/geo/v2/city/lookup?location=%s&key=%s",
                 qweatherProps.getApiHost(), encodedCity, this.apiKey);
 
-        log.debug("GeoAPI 请求 URL: {}", url);
+        log.debug("GeoAPI 请求 URL");
 
         Request request = new Request.Builder().url(url).get().build();
 
@@ -178,7 +178,7 @@ public class QWeatherTool implements ToolStrategy {
                     String id = locations.get(0).path("id").asText(null);
                     if (id != null) {
                         // 2. 存入缓存
-                        log.debug("Tool [WeatherTool] API 查询成功, 存入缓存: {} -> {}", city, id);
+                        log.debug("API 查询成功, 存入缓存: {} -> {}", city, id);
                         this.cityIdCache.put(city, id);
                         return id;
                     }
@@ -196,7 +196,7 @@ public class QWeatherTool implements ToolStrategy {
         String url = String.format("%s/v7/weather/now?location=%s&key=%s",
                 qweatherProps.getApiHost(), cityId, this.apiKey);
 
-        log.debug("WeatherAPI (now) 请求 URL: {}", url);
+        log.debug("WeatherAPI (now) 请求 URL");
 
         Request request = new Request.Builder().url(url).get().build();
 
@@ -233,7 +233,7 @@ public class QWeatherTool implements ToolStrategy {
         String url = String.format("%s/v7/weather/%s?location=%s&key=%s",
                 qweatherProps.getApiHost(), days, cityId, this.apiKey);
 
-        log.debug("WeatherAPI ({}) 请求 URL: {}", days, url);
+        log.debug("WeatherAPI ({}) 请求 URL", days);
 
         Request request = new Request.Builder().url(url).get().build();
 

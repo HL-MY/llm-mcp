@@ -6,7 +6,6 @@ import cn.jbb.factory.AgentStrategyFactory;
 import cn.jbb.factory.LlmStrategyFactory;
 import cn.jbb.factory.ToolStrategyFactory;
 import cn.jbb.service.AgentService;
-import cn.jbb.service.LlmService;
 import cn.jbb.strategy.LlmStrategy;
 import cn.jbb.tools.ToolDefinition;
 import cn.jbb.tools.ToolStrategy;
@@ -125,11 +124,6 @@ public class LlmConfiguration {
         return new LlmStrategyFactory(strategies);
     }
 
-    @Bean
-    public LlmService llmService(LlmStrategyFactory factory, ObjectMapper objectMapper) {
-        return new LlmService(factory, objectMapper);
-    }
-
     // --- 3. Agent 智能网关的 Bean (增加依赖) ---
 
     @Bean
@@ -179,19 +173,19 @@ public class LlmConfiguration {
 
     @Bean
     @DependsOn("toolStrategyFactory")
-    public AgentStrategyFactory agentStrategyFactory(List<AgentStrategy> strategies) {
-        log.info("Creating AgentStrategyFactory with {} strategies.", strategies.size());
-        if (strategies.isEmpty()) {
-            log.warn("Warning: No AgentStrategy Beans were found. Agent functionality will be disabled.");
-        } else {
-            strategies.forEach(s -> log.info("Found AgentStrategy: {}", s.getClass().getName()));
-        }
-        return new AgentStrategyFactory(strategies);
+    public AgentStrategyFactory agentStrategyFactory(List<AgentStrategy> strategies,
+                                                     LlmProperties properties,
+                                                     OkHttpClient okHttpClient,
+                                                     ObjectMapper objectMapper,
+                                                     ToolStrategyFactory toolFactory) {
+        log.info("Creating AgentStrategyFactory with {} native strategies.", strategies.size());
+        // 【修复】：传入所有依赖，匹配 Factory 的新构造函数
+        return new AgentStrategyFactory(strategies, properties, okHttpClient, objectMapper, toolFactory);
     }
 
     @Bean
-    public AgentService agentService(AgentStrategyFactory factory, ObjectMapper objectMapper) {
-        return new AgentService(factory, objectMapper);
+    public AgentService agentService(AgentStrategyFactory factory) {
+        return new AgentService(factory);
     }
 
     // --- 4. Agent 和 Tool 策略实现 (作为 Bean 创建) ---
