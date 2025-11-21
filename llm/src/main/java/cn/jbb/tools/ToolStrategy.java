@@ -1,6 +1,6 @@
 package cn.jbb.tools;
 
-import com.google.gson.JsonObject;
+import com.fasterxml.jackson.databind.JsonNode;
 
 /**
  * "工具" 策略接口
@@ -20,8 +20,8 @@ public interface ToolStrategy {
 
     /**
      * 执行工具
-     * @param arguments LLM 给你的 JSON 参数 (例如 {"city": "北京"})
-     * @return 工具执行结果 (一个 JSON 字符串)
+     * @param arguments LLM 给你的 JSON 参数
+     * @return 工具执行结果
      */
-    String execute(JsonObject arguments);
+    String execute(JsonNode arguments);
 }

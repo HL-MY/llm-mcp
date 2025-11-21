@@ -10,20 +10,23 @@ import cn.jbb.factory.ToolStrategyFactory;
 import cn.jbb.strategy.LlmStrategy;
 import cn.jbb.tools.ToolDefinition;
 import cn.jbb.tools.ToolStrategy;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.google.gson.Gson;
-import com.google.gson.JsonObject;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.*;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
  * 通用 OpenAI 协议 Agent 策略
  * 实现原生 Function Calling 循环
+ * (已优化：Jackson + 并行工具调用)
  */
 @Slf4j
 public class OpenAiAgentStrategy implements AgentStrategy {
@@ -37,7 +40,6 @@ public class OpenAiAgentStrategy implements AgentStrategy {
     private final OkHttpClient okHttpClient;
     private final ObjectMapper objectMapper;
     private final ToolStrategyFactory toolFactory;
-    private final Gson gson = new Gson();
 
     public OpenAiAgentStrategy(LlmVendor vendor,
                                String apiUrl,
@@ -67,7 +69,7 @@ public class OpenAiAgentStrategy implements AgentStrategy {
         // 1. 准备 Request 上下文
         List<OpenAiApiDto.Message> conversation = request.getMessages().stream()
                 .map(m -> OpenAiApiDto.Message.builder().role(m.getRole()).content(m.getContent()).build())
-                .collect(Collectors.toList()); // 转为可变 List
+                .collect(Collectors.toList());
 
         // 2. 准备工具定义 (Schema)
         List<OpenAiApiDto.Tool> sdkTools = null;
@@ -76,7 +78,7 @@ public class OpenAiAgentStrategy implements AgentStrategy {
             sdkTools = tools.stream().map(this::convertTool).collect(Collectors.toList());
         }
 
-        // 3. 执行思考循环 (最大 5 次，防止模型发疯死循环)
+        // 3. 执行思考循环 (最大 5 次)
         int maxLoops = 5;
         LlmResponse finalResponse = null;
 
@@ -93,7 +95,7 @@ public class OpenAiAgentStrategy implements AgentStrategy {
             OpenAiApiDto.Choice choice = apiResp.getChoices().get(0);
             OpenAiApiDto.Message responseMsg = choice.getMessage();
 
-            // 将模型的回复追加到历史记录中 (这一步非常重要，维护上下文)
+            // 将模型的回复追加到历史记录中
             conversation.add(responseMsg);
 
             // 判断是否结束: 如果 finish_reason 不是 tool_calls，说明模型已经给出了最终文本
@@ -102,41 +104,52 @@ public class OpenAiAgentStrategy implements AgentStrategy {
 
             if (!isToolCall) {
                 finalResponse = convertToLlmResponse(apiResp);
-                break; // 任务完成，跳出循环
+                break;
             }
 
-            // --- 处理工具调用 ---
+            // --- 并行处理工具调用 ---
             List<OpenAiApiDto.ToolCall> toolCalls = responseMsg.getToolCalls();
             log.info("[{}] 模型请求执行 {} 个工具", vendor, toolCalls.size());
 
-            for (OpenAiApiDto.ToolCall toolCall : toolCalls) {
-                String callId = toolCall.getId();
-                String funcName = toolCall.getFunction().getName();
-                String funcArgs = toolCall.getFunction().getArguments();
-                String toolResult;
+            List<CompletableFuture<OpenAiApiDto.Message>> futures = toolCalls.stream()
+                    .map(toolCall -> CompletableFuture.supplyAsync(() -> {
+                        String callId = toolCall.getId();
+                        String funcName = toolCall.getFunction().getName();
+                        String funcArgs = toolCall.getFunction().getArguments();
+                        String toolResult;
 
-                log.info("正在执行工具: {} (ID: {})", funcName, callId);
+                        log.debug("线程[{}] 执行工具: {}", Thread.currentThread().getName(), funcName);
 
-                try {
-                    // 1. 找到工具
-                    ToolStrategy tool = toolFactory.getStrategy(funcName);
-                    // 2. 执行工具
-                    JsonObject argsJson = gson.fromJson(funcArgs, JsonObject.class);
-                    toolResult = tool.execute(argsJson);
-                } catch (Exception e) {
-                    log.error("工具执行失败", e);
-                    toolResult = "{\"error\": \"" + e.getMessage() + "\"}";
-                }
+                        try {
+                            // 1. 找到工具
+                            ToolStrategy tool = toolFactory.getStrategy(funcName);
 
-                // 3. 构建 Tool 类型的消息回填给模型
-                OpenAiApiDto.Message toolMsg = OpenAiApiDto.Message.builder()
-                        .role("tool")
-                        .toolCallId(callId)
-                        .content(toolResult)
-                        .build();
+                            // 2. 执行工具
+                            JsonNode argsJson = objectMapper.readTree(funcArgs);
+                            toolResult = tool.execute(argsJson);
 
-                conversation.add(toolMsg);
+                        } catch (Exception e) {
+                            log.error("工具执行失败", e);
+                            toolResult = "{\"error\": \"" + e.getMessage() + "\"}";
+                        }
+
+                        // 3. 构建 Tool 类型的消息
+                        return OpenAiApiDto.Message.builder()
+                                .role("tool")
+                                .toolCallId(callId)
+                                .content(toolResult)
+                                .build();
+                    }))
+                    .collect(Collectors.toList());
+
+            // 阻塞等待所有工具执行完成
+            CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
+
+            // 按顺序收集结果回填给模型
+            for (CompletableFuture<OpenAiApiDto.Message> future : futures) {
+                conversation.add(future.join());
             }
+
             // 循环继续 -> 带着工具结果，再次请求模型进行总结
         }
 
@@ -165,16 +178,13 @@ public class OpenAiAgentStrategy implements AgentStrategy {
 
             String jsonBody = objectMapper.writeValueAsString(apiReq);
 
-            // --- URL 智能处理开始 ---
             String fullUrl = apiUrl;
             if (fullUrl == null) {
                 throw new LlmException("API Endpoint 为空");
             }
-            // 1. 补全协议头
             if (!fullUrl.startsWith("http")) {
                 fullUrl = "https://" + fullUrl;
             }
-            // 2. 智能拼接 /chat/completions
             if (!fullUrl.endsWith("/chat/completions")) {
                 if (fullUrl.endsWith("/")) {
                     fullUrl = fullUrl + "chat/completions";
@@ -182,7 +192,6 @@ public class OpenAiAgentStrategy implements AgentStrategy {
                     fullUrl = fullUrl + "/chat/completions";
                 }
             }
-            // --- URL 智能处理结束 ---
 
             Request httpRequest = new Request.Builder()
                     .url(fullUrl)
@@ -209,29 +218,25 @@ public class OpenAiAgentStrategy implements AgentStrategy {
      * 转换工具定义: ToolDefinition (内部) -> OpenAiApiDto.Tool (API)
      */
     private OpenAiApiDto.Tool convertTool(ToolDefinition def) {
-        JsonObject rawProperties = def.getProperties();
+        JsonNode rawProperties = def.getProperties();
 
-        JsonObject parametersWrapper = new JsonObject();
-        parametersWrapper.addProperty("type", "object");
-        parametersWrapper.add("properties", rawProperties);
+        ObjectNode parametersWrapper = objectMapper.createObjectNode();
+        parametersWrapper.put("type", "object");
+        parametersWrapper.set("properties", rawProperties);
 
-        // 【修正】读取 ToolDefinition 中的 required 列表
-        com.google.gson.JsonArray requiredArray = new com.google.gson.JsonArray();
+        ArrayNode requiredArray = parametersWrapper.putArray("required");
         if (def.getRequired() != null && !def.getRequired().isEmpty()) {
             for (String req : def.getRequired()) {
                 requiredArray.add(req);
             }
         }
-        parametersWrapper.add("required", requiredArray);
-
-        Object paramObj = gson.fromJson(parametersWrapper, Object.class);
 
         return OpenAiApiDto.Tool.builder()
                 .type("function")
                 .function(OpenAiApiDto.Function.builder()
                         .name(def.getToolName())
                         .description(def.getDescription())
-                        .parameters(paramObj)
+                        .parameters(parametersWrapper)
                         .build())
                 .build();
     }

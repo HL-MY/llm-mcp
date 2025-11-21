@@ -1,35 +1,31 @@
 package cn.jbb.tools;
 
-import com.google.gson.JsonObject;
+import com.fasterxml.jackson.databind.JsonNode;
 import lombok.Builder;
 import lombok.Data;
 
 import java.util.List;
 
-/**
- * 供应商中立的工具定义 (POJO)
- */
 @Data
 @Builder
 public class ToolDefinition {
     /**
-     * 工具的唯一名称
+     * 工具名称
      */
     private String toolName;
 
     /**
-     * 工具的描述
+     * 工具描述
      */
     private String description;
 
     /**
-     * 工具的参数定义
+     * 输入参数定义
      */
-    private JsonObject properties;
+    private JsonNode properties;
 
     /**
-     * 【新增】必填参数列表
-     * 例如: ["city"]
+     * 必填参数
      */
     private List<String> required;
 }
