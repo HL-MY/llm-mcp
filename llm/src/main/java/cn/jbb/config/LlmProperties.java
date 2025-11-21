@@ -24,7 +24,7 @@ public class LlmProperties {
     private TencentProps tencent = new TencentProps();
     private QweatherProps qweather = new QweatherProps();
 
-    // 在 LlmProperties 类中新增
+    // 通用工具列表配置
     private List<GenericToolConfig> tools = new ArrayList<>();
 
     private AuthProps auth = new AuthProps();
@@ -56,7 +56,8 @@ public class LlmProperties {
     @Data
     public static class BaiduProps {
         private String apiKey;
-        private String endpoint = "https://qianfan.baidubce.com/v2/chat";
+        // 修改：添加协议头，使用百度千帆的 Base URL
+        private String endpoint = "https://qianfan.baidubce.com/v2";
     }
 
     @Data
@@ -74,9 +75,9 @@ public class LlmProperties {
     public static class TencentProps {
         private String secretId;
         private String secretKey;
-        private String endpoint = "hunyuan.tencentcloudapi.com";
+        // 修改：添加协议头，防止 OkHttp 报错
+        private String endpoint = "https://api.hunyuan.cloud.tencent.com/v1";
     }
-
 
     @Data
     public static class QweatherProps {
@@ -89,28 +90,15 @@ public class LlmProperties {
         private String name;
         private String description;
         private String apiUrl;
-        private String method = "POST"; // 默认为 POST，支持配置 "GET"
-        private Map<String, String> headers; // 支持配置 header，如 Authorization
+        private String method = "POST";
+        private Map<String, String> headers;
         private String parametersJson;
     }
 
     @Data
     public static class AuthProps {
-        /**
-         * 是否开启鉴权 (默认关闭，方便本地调试)
-         */
         private boolean enabled = false;
-
-        /**
-         * 系统颁发的 API Key (客户端必须在 Header 中携带)
-         * 建议格式: sk-xxxxxxxx
-         */
         private String apiKey;
-
-        /**
-         * IP 白名单列表
-         * 如果列表为空，则不限制 IP
-         */
         private List<String> ipWhitelist = new ArrayList<>();
     }
 }

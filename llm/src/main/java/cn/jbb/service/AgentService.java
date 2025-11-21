@@ -6,8 +6,6 @@ import cn.jbb.core.LlmResponse;
 import cn.jbb.core.LlmVendor;
 import cn.jbb.exception.LlmException;
 import cn.jbb.factory.AgentStrategyFactory;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.List;
@@ -27,19 +25,14 @@ public class AgentService {
     }
 
     /**
-     * 统一对话接口
-     *
-     * @param vendor    厂商标识（例如：ALIBABA, TENCENT），决定了用哪家的大模型
-     * @param request   用户的聊天内容（包含模型名称、消息历史等）
-     * @param toolNames 本次对话允许使用的工具列表（如果为空，就是普通聊天；如果有值，就是 Agent 模式）
-     * @return 大模型的最终回复
+     * 接收来自 Controller 的调用
      */
     public LlmResponse chat(LlmVendor vendor, LlmRequest request, List<String> toolNames) {
         try {
-            // 1. 根据传入的厂商名字，从工厂里拿出专门对接那个厂商的实现类
+            // 1. 找人干活：根据传入的厂商名字，从工厂里拿出专门对接那个厂商的实现类
             AgentStrategy implementation = factory.getStrategy(vendor);
 
-            // 让这个实现类去和云端大模型交互
+            // 2. 开始执行：让这个实现类去和云端大模型交互
             LlmResponse response = implementation.chatWithTools(request, toolNames);
 
             if (response.getMessage() != null) {
@@ -48,7 +41,6 @@ public class AgentService {
             return response;
 
         } catch (LlmException e) {
-            // 记录关键的业务错误信息，方便排查
             log.error("Agent 业务异常. 厂商: [{}], 模型: [{}], 错误信息: {}", vendor, request.getModel(), e.getMessage());
             throw e;
         } catch (Exception e) {

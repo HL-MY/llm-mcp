@@ -1,10 +1,9 @@
 package cn.jbb.tools;
 
-import cn.jbb.tools.ToolDefinition;
 import com.google.gson.JsonObject;
 
 /**
- * "工具" 策略接口 (已解耦)
+ * "工具" 策略接口
  * 这是你对 "MCP服务" 的抽象
  */
 public interface ToolStrategy {

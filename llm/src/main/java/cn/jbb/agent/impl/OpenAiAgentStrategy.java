@@ -1,4 +1,4 @@
-package cn.jbb.strategy.impl;
+package cn.jbb.agent.impl;
 
 import cn.jbb.agent.AgentStrategy;
 import cn.jbb.core.LlmRequest;
@@ -17,7 +17,6 @@ import lombok.extern.slf4j.Slf4j;
 import okhttp3.*;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -165,11 +164,25 @@ public class OpenAiAgentStrategy implements AgentStrategy {
                     .build();
 
             String jsonBody = objectMapper.writeValueAsString(apiReq);
-            // 修正 URL: 有些厂商 endpoint 结尾带 /, 有些不带，需做归一化处理
-            String fullUrl = apiUrl.endsWith("/") ? apiUrl + "chat/completions" : apiUrl + "/chat/completions";
 
-            // 兼容: 某些厂商(如百度千帆兼容版) url 不一样，这里默认按 OpenAI 标准拼接
-            // 如果需要兼容百度，建议在 Properties 里直接配置完整 URL，这里不拼接
+            // --- URL 智能处理开始 ---
+            String fullUrl = apiUrl;
+            if (fullUrl == null) {
+                throw new LlmException("API Endpoint 为空");
+            }
+            // 1. 补全协议头
+            if (!fullUrl.startsWith("http")) {
+                fullUrl = "https://" + fullUrl;
+            }
+            // 2. 智能拼接 /chat/completions
+            if (!fullUrl.endsWith("/chat/completions")) {
+                if (fullUrl.endsWith("/")) {
+                    fullUrl = fullUrl + "chat/completions";
+                } else {
+                    fullUrl = fullUrl + "/chat/completions";
+                }
+            }
+            // --- URL 智能处理结束 ---
 
             Request httpRequest = new Request.Builder()
                     .url(fullUrl)
@@ -196,8 +209,22 @@ public class OpenAiAgentStrategy implements AgentStrategy {
      * 转换工具定义: ToolDefinition (内部) -> OpenAiApiDto.Tool (API)
      */
     private OpenAiApiDto.Tool convertTool(ToolDefinition def) {
-        // 利用 Gson 的 JsonObject 转为 Java Map/Object，让 Jackson 序列化
-        Object paramObj = gson.fromJson(def.getProperties(), Object.class);
+        JsonObject rawProperties = def.getProperties();
+
+        JsonObject parametersWrapper = new JsonObject();
+        parametersWrapper.addProperty("type", "object");
+        parametersWrapper.add("properties", rawProperties);
+
+        // 【修正】读取 ToolDefinition 中的 required 列表
+        com.google.gson.JsonArray requiredArray = new com.google.gson.JsonArray();
+        if (def.getRequired() != null && !def.getRequired().isEmpty()) {
+            for (String req : def.getRequired()) {
+                requiredArray.add(req);
+            }
+        }
+        parametersWrapper.add("required", requiredArray);
+
+        Object paramObj = gson.fromJson(parametersWrapper, Object.class);
 
         return OpenAiApiDto.Tool.builder()
                 .type("function")

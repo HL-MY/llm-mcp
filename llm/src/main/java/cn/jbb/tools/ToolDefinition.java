@@ -4,34 +4,32 @@ import com.google.gson.JsonObject;
 import lombok.Builder;
 import lombok.Data;
 
+import java.util.List;
+
 /**
  * 供应商中立的工具定义 (POJO)
- * 替代 com.alibaba.dashscope.tools.ToolBase
  */
 @Data
 @Builder
 public class ToolDefinition {
     /**
-     * 工具的唯一名称 (例如 "QWeatherTool")
+     * 工具的唯一名称
      */
     private String toolName;
 
     /**
-     * 工具的描述 (给 LLM 看的)
+     * 工具的描述
      */
     private String description;
 
     /**
-     * 工具的参数定义, 采用 OpenAPI/JSON Schema 规范中的 "properties" 部分。
-     * 示例:
-     * {
-     *   "city": {
-     *     "type": "string",
-     *     "description": "城市名"
-     *   }
-     * }
-     *
-     * (我们复用 Gson 的 JsonObject 来简化操作, 因为它与 JSON Schema 兼容)
+     * 工具的参数定义
      */
     private JsonObject properties;
+
+    /**
+     * 【新增】必填参数列表
+     * 例如: ["city"]
+     */
+    private List<String> required;
 }

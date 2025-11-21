@@ -3,10 +3,8 @@ package cn.jbb.config;
 import cn.jbb.agent.AgentStrategy;
 import cn.jbb.agent.impl.AlibabaAgentStrategy;
 import cn.jbb.factory.AgentStrategyFactory;
-import cn.jbb.factory.LlmStrategyFactory;
 import cn.jbb.factory.ToolStrategyFactory;
 import cn.jbb.service.AgentService;
-import cn.jbb.strategy.LlmStrategy;
 import cn.jbb.tools.ToolDefinition;
 import cn.jbb.tools.ToolStrategy;
 import cn.jbb.tools.impl.GenericApiTool;
@@ -16,11 +14,6 @@ import com.alibaba.dashscope.utils.Constants;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
-import com.tencentcloudapi.common.Credential;
-import com.tencentcloudapi.common.profile.ClientProfile;
-import com.tencentcloudapi.common.profile.HttpProfile;
-import com.tencentcloudapi.hunyuan.v20230901.HunyuanClient;
-import com.volcengine.ark.runtime.service.ArkService;
 import okhttp3.OkHttpClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -66,7 +59,7 @@ public class LlmConfiguration {
         }
     }
 
-    // --- 1. 基础客户端 (最先创建) ---
+    // --- 1. 基础客户端 (只保留阿里和通用HTTP客户端) ---
 
     @Bean
     @ConditionalOnProperty(prefix = "llm.alibaba", name = "api-key")
@@ -75,28 +68,7 @@ public class LlmConfiguration {
         return new Generation();
     }
 
-    @Bean
-    @ConditionalOnProperty(prefix = "llm.doubao", name = "api-key")
-    public ArkService arkService() {
-        log.info("Creating Doubao (Ark) client...");
-        return ArkService.builder()
-                .apiKey(properties.getDoubao().getApiKey())
-                .baseUrl(properties.getDoubao().getEndpoint())
-                .build();
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "llm.tencent", name = "secret-id")
-    public HunyuanClient hunyuanClient() {
-        log.info("Creating Tencent Hunyuan client...");
-        LlmProperties.TencentProps props = properties.getTencent();
-        Credential cred = new Credential(props.getSecretId(), props.getSecretKey());
-        HttpProfile httpProfile = new HttpProfile();
-        httpProfile.setEndpoint(props.getEndpoint());
-        ClientProfile clientProfile = new ClientProfile();
-        clientProfile.setHttpProfile(httpProfile);
-        return new HunyuanClient(cred, "", clientProfile);
-    }
+    // 已删除：arkService (豆包), hunyuanClient (腾讯) —— 现在都走通用 HTTP 协议
 
     @Bean
     public OkHttpClient okHttpClient() {
@@ -113,24 +85,18 @@ public class LlmConfiguration {
         return new ObjectMapper();
     }
 
-    // --- 2. 核心服务与工厂 (依赖 SDK 和策略) ---
+    // --- 2. 核心服务与工厂 ---
 
-    @Bean
-    public LlmStrategyFactory llmStrategyFactory(List<LlmStrategy> strategies) {
-        log.info("Creating LlmStrategyFactory with {} strategies.", strategies.size());
-        if (log.isDebugEnabled()) {
-            strategies.forEach(s -> log.debug("Found LlmStrategy: {}", s.getClass().getName()));
-        }
-        return new LlmStrategyFactory(strategies);
-    }
+    // 已删除：llmStrategyFactory (旧策略工厂)
 
-    // --- 3. Agent 智能网关的 Bean (增加依赖) ---
-
+    /**
+     * 工具策略工厂
+     * 负责加载原生工具 (Bean) 和 通用配置工具 (YAML)
+     */
     @Bean
     public ToolStrategyFactory toolStrategyFactory(List<ToolStrategy> strategies,
                                                    LlmProperties properties,
-                                                   OkHttpClient okHttpClient,
-                                                   ObjectMapper objectMapper) {
+                                                   OkHttpClient okHttpClient) {
 
         // 1. 先把已有的 Bean (如 QWeatherTool) 加进去
         List<ToolStrategy> allStrategies = new ArrayList<>(strategies);
@@ -171,6 +137,10 @@ public class LlmConfiguration {
         return new ToolStrategyFactory(allStrategies);
     }
 
+    /**
+     * Agent 策略工厂
+     * 【修改点】：注入 properties, okHttpClient 等依赖，适配新构造函数
+     */
     @Bean
     @DependsOn("toolStrategyFactory")
     public AgentStrategyFactory agentStrategyFactory(List<AgentStrategy> strategies,
@@ -179,7 +149,7 @@ public class LlmConfiguration {
                                                      ObjectMapper objectMapper,
                                                      ToolStrategyFactory toolFactory) {
         log.info("Creating AgentStrategyFactory with {} native strategies.", strategies.size());
-        // 【修复】：传入所有依赖，匹配 Factory 的新构造函数
+        // 使用新构造函数，将依赖传给工厂，以便它能现场 new 出 OpenAiAgentStrategy
         return new AgentStrategyFactory(strategies, properties, okHttpClient, objectMapper, toolFactory);
     }
 
@@ -188,7 +158,7 @@ public class LlmConfiguration {
         return new AgentService(factory);
     }
 
-    // --- 4. Agent 和 Tool 策略实现 (作为 Bean 创建) ---
+    // --- 3. 策略实现 Bean ---
 
     @Bean
     @ConditionalOnProperty(prefix = "llm.alibaba", name = "api-key")
@@ -197,30 +167,25 @@ public class LlmConfiguration {
                                               ToolStrategyFactory toolFactory,
                                               ObjectMapper objectMapper,
                                               Generation generation) {
-
-        log.info("Creating AlibabaAgentStrategy bean (Conditions met: ApiKey, OkHttpClient, ToolFactory, Generation)");
+        log.info("Creating AlibabaAgentStrategy bean...");
         return new AlibabaAgentStrategy(okHttpClient, toolFactory, objectMapper, generation);
     }
 
-    // --- 天气工具缓存 ---
+    // --- 4. 天气工具配置 ---
+
     @Bean("cityIdCache")
     public Map<String, String> cityIdCache() {
-        // 创建一个线程安全的 Map 作为缓存
         return new ConcurrentHashMap<>();
     }
 
-    /**
-     * Bean 名称改为 weatherTool
-     */
-    @Bean("weatherTool") // <-- Bean 名称
+    @Bean("weatherTool")
     @ConditionalOnProperty(prefix = "llm.qweather", name = "api-key")
-    @ConditionalOnBean({OkHttpClient.class, Map.class}) // <-- 修复：使用类类型而不是字符串
+    @ConditionalOnBean({OkHttpClient.class, Map.class})
     public ToolStrategy weatherTool(OkHttpClient okHttpClient,
                                     ObjectMapper objectMapper,
                                     LlmProperties properties,
-                                    Map<String, String> cityIdCache) { // 注入缓存
-        log.info("Creating QWeatherTool bean (Conditions met: ApiKey, OkHttpClient, CityCache)");
-        // 将缓存传递给工具
+                                    Map<String, String> cityIdCache) {
+        log.info("Creating QWeatherTool bean...");
         return new QWeatherTool(okHttpClient, objectMapper, properties, cityIdCache);
     }
 }

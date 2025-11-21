@@ -1,7 +1,7 @@
 package cn.jbb.tools.impl;
 
 import cn.jbb.tools.ToolDefinition;
-import cn.jbb.tools.ToolStrategy;
+import cn.jbb.tools.ToolStrategy; // 必须导入这个正确的包
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import okhttp3.*;
@@ -12,25 +12,20 @@ import java.io.IOException;
 import java.util.Map;
 
 /**
- * 通用 API 工具适配器 (增强版)
- * 它可以适配任何基于 HTTP 的 MCP 服务或 REST API
- * 支持自定义 Method (GET/POST) 和 Headers (用于鉴权)
+ * 通用 API 工具适配器
  */
-public class GenericApiTool implements ToolStrategy {
+public class GenericApiTool implements ToolStrategy { // 确保实现了接口
 
     private static final Logger log = LoggerFactory.getLogger(GenericApiTool.class);
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
 
     private final String toolName;
     private final ToolDefinition toolDefinition;
-    private final String targetApiUrl; // 目标 API 地址
-    private final String method;       // 请求方法 (GET/POST)
-    private final Map<String, String> headers; // 请求头 (如 Authorization)
+    private final String targetApiUrl;
+    private final String method;
+    private final Map<String, String> headers;
     private final OkHttpClient okHttpClient;
 
-    /**
-     * 全参构造函数
-     */
     public GenericApiTool(String toolName,
                           ToolDefinition toolDefinition,
                           String targetApiUrl,
@@ -40,7 +35,6 @@ public class GenericApiTool implements ToolStrategy {
         this.toolName = toolName;
         this.toolDefinition = toolDefinition;
         this.targetApiUrl = targetApiUrl;
-        // 如果没配 method，默认走 POST
         this.method = (method != null && !method.isBlank()) ? method.toUpperCase() : "POST";
         this.headers = headers;
         this.okHttpClient = okHttpClient;
@@ -75,24 +69,26 @@ public class GenericApiTool implements ToolStrategy {
         if ("GET".equals(this.method)) {
             // === GET 请求逻辑 ===
             // 将参数拼接到 URL 后面 (例如 ?city=Beijing&lang=zh)
-            HttpUrl httpUrl = HttpUrl.parse(targetApiUrl);
-            if (httpUrl == null) {
-                return "{\"error\": \"配置的 API URL 无效: " + targetApiUrl + "\"}";
-            }
-
-            HttpUrl.Builder urlBuilder = httpUrl.newBuilder();
-
+            String finalUrl = targetApiUrl;
+            
             // 遍历 arguments，只处理基本类型 (String, Number, Boolean)
-            // 复杂嵌套对象在 GET 请求中通常无法直接映射，这里选择跳过或需要特殊处理
-            if (arguments != null) {
-                for (String key : arguments.keySet()) {
-                    JsonElement element = arguments.get(key);
+            if (arguments != null && !arguments.entrySet().isEmpty()) {
+                StringBuilder urlBuilder = new StringBuilder(targetApiUrl);
+                boolean hasQuery = targetApiUrl.contains("?");
+                
+                for (Map.Entry<String, JsonElement> entry : arguments.entrySet()) {
+                    String key = entry.getKey();
+                    JsonElement element = entry.getValue();
+                    
                     if (element != null && !element.isJsonNull() && !element.isJsonObject() && !element.isJsonArray()) {
-                        urlBuilder.addQueryParameter(key, element.getAsString());
+                        urlBuilder.append(hasQuery ? "&" : "?");
+                        urlBuilder.append(key).append("=").append(element.getAsString());
+                        hasQuery = true;
                     }
                 }
+                finalUrl = urlBuilder.toString();
             }
-            HttpUrl finalUrl = urlBuilder.build();
+            
             requestBuilder.url(finalUrl);
             requestBuilder.get();
 

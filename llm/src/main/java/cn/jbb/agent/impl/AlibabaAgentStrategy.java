@@ -7,8 +7,8 @@ import cn.jbb.core.LlmVendor;
 import cn.jbb.exception.LlmException;
 import cn.jbb.factory.ToolStrategyFactory;
 import cn.jbb.strategy.LlmStrategy;
-import cn.jbb.tools.ToolStrategy;
 import cn.jbb.tools.ToolDefinition;
+import cn.jbb.tools.ToolStrategy;
 import com.alibaba.dashscope.aigc.generation.Generation;
 import com.alibaba.dashscope.aigc.generation.GenerationParam;
 import com.alibaba.dashscope.aigc.generation.GenerationResult;
@@ -30,7 +30,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.util.CollectionUtils;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;

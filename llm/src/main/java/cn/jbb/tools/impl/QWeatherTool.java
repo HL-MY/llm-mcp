@@ -1,9 +1,8 @@
 package cn.jbb.tools.impl;
 
 import cn.jbb.config.LlmProperties;
-import cn.jbb.exception.LlmException;
-import cn.jbb.tools.ToolStrategy;
 import cn.jbb.tools.ToolDefinition;
+import cn.jbb.tools.ToolStrategy;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.gson.Gson;
@@ -76,28 +75,26 @@ public class QWeatherTool implements ToolStrategy {
      * 构建工具定义
      */
     private ToolDefinition buildToolDefinition() {
-        // 1. 定义参数
         JsonObject properties = new JsonObject();
 
-        // 1a. 城市 (必需)
+        // 1a. 城市
         JsonObject cityParam = new JsonObject();
         cityParam.addProperty("type", "string");
         cityParam.addProperty("description", "需要查询天气的城市名称, 例如 '北京', '上海'");
         properties.add("city", cityParam);
 
-        // 1b. 预报类型 (可选)
+        // 1b. 预报类型
         JsonObject forecastParam = new JsonObject();
         forecastParam.addProperty("type", "string");
         forecastParam.addProperty("description", "查询的类型。 'now' 表示实时天气, '3d' 表示未来3天预报。");
-        // 1c. 限制 LLM 只能从这两个值中选择
         forecastParam.add("enum", gson.toJsonTree(List.of("now", "3d")).getAsJsonArray());
         properties.add("forecast_type", forecastParam);
 
-        // 2. 构建并返回中立定义
         return ToolDefinition.builder()
                 .toolName(TOOL_NAME)
-                .description("获取指定城市的实时天气或未来3天天气预报。") // 描述也更新
+                .description("获取指定城市的实时天气或未来3天天气预报。")
                 .properties(properties)
+                .required(List.of("city"))
                 .build();
     }
 
