@@ -34,11 +34,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 /**
- * Agent 策略实现: 阿里 Qwen Agent
- * <p>
- * 优化点：
- * 1. 统一使用 Jackson 处理 JSON，移除业务层 Gson 依赖。
- * 2. 实现 Tool 并行执行 (Parallel Tool Execution)，提升多工具调用时的性能。
+ * 阿里-Agent 策略实现
  */
 public class AlibabaAgentStrategy implements AgentStrategy {
 

@@ -14,10 +14,12 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+/**
+ * Agent 策略工厂
+ */
 @Component
 public class AgentStrategyFactory {
 
-    // 存储 Spring 容器中已有的原生 Bean (如 AlibabaAgentStrategy)
     private final Map<LlmVendor, AgentStrategy> nativeStrategyMap;
 
     // 注入依赖，用于创建通用 Agent

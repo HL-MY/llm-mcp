@@ -25,6 +25,11 @@ import jakarta.annotation.PostConstruct;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * Agent 配置类
+ *
+ * @author jay
+ */
 @Configuration
 @EnableConfigurationProperties(LlmProperties.class)
 public class LlmConfiguration {

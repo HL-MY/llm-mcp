@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * LLM 配置属性
+ * Agent 配置属性
  */
 @Data
 @ConfigurationProperties(prefix = "llm")

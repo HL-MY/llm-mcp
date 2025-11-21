@@ -2,6 +2,9 @@ package cn.jbb.common;
 
 import lombok.Data;
 
+/**
+ * 通用响应体
+ */
 @Data
 public class R<T> {
     private int code;

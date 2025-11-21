@@ -10,7 +10,7 @@ import java.io.Serializable;
 import java.util.List;
 
 /**
- * 统一 Agent API 的请求体
+ * Agent 的请求体
  */
 @Data
 @NoArgsConstructor
@@ -27,8 +27,6 @@ public class ApiAgentRequest implements Serializable {
 
     /**
      * 本次调用允许 Agent 使用的工具列表
-     * (传入工具的唯一名称，例如: ["WebSearch"])
-     * 如果不传或传空列表，则不启用任何工具，实现 "正常对话"。
      */
     private List<String> tools;
 }

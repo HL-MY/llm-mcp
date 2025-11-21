@@ -11,8 +11,7 @@ import lombok.NoArgsConstructor;
 import java.util.List;
 
 /**
- * 兼容 OpenAI API 规范的通用 DTO (升级版 - 支持mcp)
- * 适用于: DeepSeek, Kimi, Zhipu, Meituan 等
+ * 兼容 OpenAI API 规范的通用
  */
 public class OpenAiApiDto {
 

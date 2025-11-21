@@ -24,9 +24,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
- * 通用 OpenAI 协议 Agent 策略
- * 实现原生 Function Calling 循环
- * (已优化：Jackson + 并行工具调用)
+ * 通用-Agent 策略实现
  */
 @Slf4j
 public class OpenAiAgentStrategy implements AgentStrategy {
