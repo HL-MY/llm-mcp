@@ -6,7 +6,7 @@ import cn.jbb.core.LlmResponse;
 import cn.jbb.core.LlmVendor;
 import cn.jbb.exception.LlmException;
 import cn.jbb.factory.ToolStrategyFactory;
-import cn.jbb.strategy.LlmStrategy;
+import cn.jbb.agent.LlmStrategy;
 import cn.jbb.tools.ToolDefinition;
 import cn.jbb.tools.ToolStrategy;
 import com.alibaba.dashscope.aigc.generation.Generation;
@@ -18,7 +18,6 @@ import com.alibaba.dashscope.tools.*;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.google.gson.JsonParser; // 用于适配阿里 SDK
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import okhttp3.OkHttpClient;

@@ -26,9 +26,8 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Agent 配置类
- *
- * @author jay
+ * Agent 核心配置类
+ * 负责：初始化 LLM 客户端、HttpClient、工具工厂和 Agent 策略工厂。
  */
 @Configuration
 @EnableConfigurationProperties(LlmProperties.class)
@@ -41,6 +40,9 @@ public class LlmConfiguration {
         this.properties = properties;
     }
 
+    /**
+     * PostConstruct hook：初始化阿里云通义千问 SDK 的全局 API Key。
+     */
     @PostConstruct
     public void initAlibabaApiKey() {
         LlmProperties.AlibabaProps alibabaProps = properties.getAlibaba();
@@ -51,42 +53,46 @@ public class LlmConfiguration {
 
     // --- 1. 基础客户端 ---
 
+    /**
+     * 创建阿里云 Qwen 的 Generation 客户端实例。
+     * 仅在配置了 llm.alibaba.api-key 时创建。
+     */
     @Bean
     @ConditionalOnProperty(prefix = "llm.alibaba", name = "api-key")
     public Generation alibabaGenerationClient() {
-        log.info("正在创建阿里巴巴AI代理策略实例...");
-        return new Generation();
+        return new Generation(); // 移除日志
     }
 
+    /**
+     * 配置并创建大模型专用的 OkHttpClient。
+     * 优化了连接池、调度器和超时时间，适用于高并发长连接的LLM调用。
+     */
     @Bean
     public OkHttpClient okHttpClient() {
-        //添加中文的日志输出
         log.info("配置并创建大模型专用的 OkHttpClient...");
 
-        // 1. 优化连接池
-        // maxIdleConnections: 最大空闲连接数
-        // keepAliveDuration: 连接保持存活时间
+        // 配置连接池 (最大空闲连接50个，存活5分钟)
         ConnectionPool connectionPool = new ConnectionPool(50, 5, TimeUnit.MINUTES);
 
-        // 2. 优化调度器 (Dispatcher)
+        // 配置调度器 (最大并发请求200，单域名并发50)
         Dispatcher dispatcher = new Dispatcher();
-        // maxRequests: 整个进程的最大并发请求数
         dispatcher.setMaxRequests(200);
-        // maxRequestsPerHost: 单个域名的最大并发数
         dispatcher.setMaxRequestsPerHost(50);
 
-        // 报错没影响，只是idea报错，不影响使用
+        //noinspection KotlinInternalInJava
         return new OkHttpClient.Builder()
                 .connectionPool(connectionPool) // 注入连接池
                 .dispatcher(dispatcher)         // 注入调度器
                 .connectTimeout(30, TimeUnit.SECONDS)
-                .readTimeout(120, TimeUnit.SECONDS)
+                .readTimeout(120, TimeUnit.SECONDS) // 延长读取超时时间以适应LLM响应
                 .writeTimeout(30, TimeUnit.SECONDS)
-                // 建议开启重试，防止网络抖动导致任务失败
-                .retryOnConnectionFailure(true)
+                .retryOnConnectionFailure(true) // 开启重试
                 .build();
     }
 
+    /**
+     * 提供一个全局的 Jackson ObjectMapper Bean
+     */
     @Bean
     public ObjectMapper objectMapper() {
         return new ObjectMapper();
@@ -95,8 +101,7 @@ public class LlmConfiguration {
     // --- 2. 核心服务与工厂 ---
 
     /**
-     * 工具策略工厂
-     * 自动收集所有 @Component 注册的 ToolStrategy
+     * 工具策略工厂：自动收集所有 ToolStrategy 实现，供 Agent 调用。
      */
     @Bean
     public ToolStrategyFactory toolStrategyFactory(List<ToolStrategy> strategies) {
@@ -106,6 +111,9 @@ public class LlmConfiguration {
         return new ToolStrategyFactory(strategies);
     }
 
+    /**
+     * Agent 策略工厂：收集所有 AgentStrategy 实现，并负责按需创建通用 Agent。
+     */
     @Bean
     @DependsOn("toolStrategyFactory")
     public AgentStrategyFactory agentStrategyFactory(List<AgentStrategy> strategies,
@@ -113,10 +121,12 @@ public class LlmConfiguration {
                                                      OkHttpClient okHttpClient,
                                                      ObjectMapper objectMapper,
                                                      ToolStrategyFactory toolFactory) {
-        log.info("工具策略工厂初始化完成，已加载 {} 个工具: ", strategies.size());
         return new AgentStrategyFactory(strategies, properties, okHttpClient, objectMapper, toolFactory);
     }
 
+    /**
+     * Agent 核心服务 Bean：负责调度和全链路追踪。
+     */
     @Bean
     public AgentService agentService(AgentStrategyFactory factory) {
         return new AgentService(factory);
@@ -124,6 +134,10 @@ public class LlmConfiguration {
 
     // --- 3. 策略实现 Bean ---
 
+    /**
+     * 阿里巴巴原生 Agent 策略实现 Bean。
+     * 仅在配置和所需依赖都存在时创建。
+     */
     @Bean
     @ConditionalOnProperty(prefix = "llm.alibaba", name = "api-key")
     @ConditionalOnBean({OkHttpClient.class, ToolStrategyFactory.class, Generation.class})
@@ -131,6 +145,7 @@ public class LlmConfiguration {
                                               ToolStrategyFactory toolFactory,
                                               ObjectMapper objectMapper,
                                               Generation generation) {
+        // 保留最终的策略创建日志
         log.info("正在创建阿里巴巴AI代理策略实例...");
         return new AlibabaAgentStrategy(okHttpClient, toolFactory, objectMapper, generation);
     }

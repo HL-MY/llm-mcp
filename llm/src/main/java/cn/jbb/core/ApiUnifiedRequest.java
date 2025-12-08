@@ -16,7 +16,7 @@ import java.util.List;
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
-public class ApiUnifiedRequest implements Serializable { // 注意: 此类建议重命名为 ApiUnifiedRequest
+public class ApiUnifiedRequest implements Serializable {
     private static final long serialVersionUID = 1L;
 
     /**

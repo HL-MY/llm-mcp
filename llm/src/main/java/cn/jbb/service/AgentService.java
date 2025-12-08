@@ -12,11 +12,14 @@ import java.util.List;
 
 /**
  * Agent 智能对话服务 ("总调度室")
- * 负责：收到请求 -> 找到厂商实现类 -> 执行对话/工具调用 -> 记录全链路日志。
+ * 负责：收到请求 -> 找到厂商实现类 -> 执行对话/工具调用 -> 记录全链路日志和成本。
  */
 @Slf4j
 public class AgentService {
     private final AgentStrategyFactory factory;
+
+    // 【新增】: 假设成本（例如：某主流模型每 1000 Tokens 估算 0.01 CNY）
+    private static final double COST_PER_1K_TOKENS = 0.01;
 
     public AgentService(AgentStrategyFactory factory) {
         this.factory = factory;
@@ -46,14 +49,22 @@ public class AgentService {
             Long llmTime = response.getLlmCallTimeMs() != null ? response.getLlmCallTimeMs() : 0L;
             Long mcpTime = response.getMcpCallTimeMs() != null ? response.getMcpCallTimeMs() : 0L;
 
+            // 【新增】: 成本监控 - 计算 Token 消耗和估算成本
+            Long totalTokens = response.getUsage() != null ? response.getUsage().getTotalTokens() : 0L;
+            double estimatedCost = (totalTokens / 1000.0) * COST_PER_1K_TOKENS;
+
+
             // 记录全链路追踪日志
             String logMsg = String.format("Agent 调用完成. 厂商: [%s], 模型: [%s]. " +
-                            "全链路总耗时: %dms (LLM调用: %dms, MCP执行: %dms)",
+                            "全链路总耗时: %dms (LLM调用: %dms, MCP执行: %dms). " +
+                            "Token消耗: %d, 估算成本: %.4f CNY",
                     vendor,
                     request.getModel(),
                     totalDuration,
                     llmTime,
-                    mcpTime);
+                    mcpTime,
+                    totalTokens,
+                    estimatedCost);
 
             log.info(logMsg);
 

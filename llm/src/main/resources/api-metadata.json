@@ -1,0 +1,134 @@
+[
+  {
+    "name": "MarketWeatherTool",
+    "description": "获取指定城市的实时或未来15天天气预报。",
+    "host": "https://ali-weather.showapi.com",
+    "path": "/day15",
+    "method": "GET",
+    "authType": "APPCODE",
+    "resultPath": "showapi_res_body",
+    "properties": {
+      "city": {
+        "type": "string",
+        "description": "需要查询天气的城市名称或区县名，例如 '北京', '海淀'"
+      }
+    },
+    "required": ["city"],
+    "paramMapping": {
+      "city": "area"
+    },
+    "cacheExpirySeconds": 3600
+  },
+  {
+    "name": "OilPriceTool",
+    "description": "查询指定省份的实时汽油和柴油价格。",
+    "host": "https://smjryjcx.market.alicloudapi.com",
+    "path": "/oil/price",
+    "method": "GET",
+    "authType": "APPCODE",
+    "resultPath": "data.list",
+    "properties": {
+      "province": {
+        "type": "string",
+        "description": "需要查询油价的省份或直辖市名称，例如 '广东', '上海'"
+      }
+    },
+    "required": ["province"],
+    "paramMapping": {
+      "province": "prov"
+    },
+    "cacheExpirySeconds": 21600
+  },
+  {
+    "name": "GoldPriceTool",
+    "description": "获取上海黄金交易所的实时金价和银价。",
+    "host": "https://tsgold2.market.alicloudapi.com",
+    "path": "/shgold",
+    "method": "GET",
+    "authType": "APPCODE",
+    "resultPath": "data.list",
+    "properties": {
+      "currency": {
+        "type": "string",
+        "description": "可选参数，指定要查询的货币类型，默认为CNY。"
+      }
+    },
+    "required": [],
+    "cacheExpirySeconds": 0
+  },
+  {
+    "name": "NewsTool",
+    "description": "查询指定地区或标题的实时本地新闻。",
+    "host": "https://areanews1.market.alicloudapi.com",
+    "path": "/localnews/query",
+    "method": "GET",
+    "authType": "APPCODE",
+    "resultPath": "showapi_res_body",
+    "properties": {
+      "areaName": {
+        "type": "string",
+        "description": "需要查询新闻的地区名称，例如 '北京'"
+      },
+      "title": {
+        "type": "string",
+        "description": "新闻标题关键词"
+      }
+    },
+    "required": ["areaName"],
+    "cacheExpirySeconds": 600
+  },
+  {
+    "name": "ExchangeRateTool",
+    "description": "查询指定货币兑人民币的实时汇率。",
+    "host": "https://tsexchange.market.alicloudapi.com",
+    "path": "/single",
+    "method": "GET",
+    "authType": "APPCODE",
+    "resultPath": "data",
+    "properties": {
+      "currency": {
+        "type": "string",
+        "description": "需要查询汇率的货币代码，例如 'USD', 'EUR' 张家口"
+      }
+    },
+    "required": ["currency"],
+    "paramMapping": {
+      "currency": "from"
+    },
+    "cacheExpirySeconds": 300
+  },
+  {
+    "name": "TimezoneTool",
+    "description": "查询指定城市或地区的当前时间。",
+    "host": "https://timezone.market.alicloudapi.com",
+    "path": "/timezone",
+    "method": "GET",
+    "authType": "APPCODE",
+    "resultPath": "",
+    "properties": {
+      "city": {
+        "type": "string",
+        "description": "需要查询时间的城市名称，默认为 '北京'"
+      }
+    },
+    "required": [],
+    "cacheExpirySeconds": 0
+  },
+  {
+    "name": "StockInfoTool",
+    "description": "查询A股的股票价格和基本信息。",
+    "host": "https://jmgphqcxhs.market.alicloudapi.com",
+    "path": "/stock/a/price",
+    "method": "POST",
+    "authType": "APPCODE",
+    "resultPath": "data",
+    "properties": {
+      "symbol": {
+        "type": "string",
+        "description": "股票代码或名称，例如 '600519'"
+      }
+    },
+    "required": ["symbol"],
+    "cacheExpirySeconds": 0
+  }
+]

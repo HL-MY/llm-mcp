@@ -1,4 +1,4 @@
-package cn.jbb.strategy;
+package cn.jbb.agent;
 
 import cn.jbb.core.LlmRequest;
 import cn.jbb.core.LlmResponse;

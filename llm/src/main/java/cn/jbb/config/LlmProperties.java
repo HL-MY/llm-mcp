@@ -23,6 +23,11 @@ public class LlmProperties {
     private DeepseekProps deepseek = new DeepseekProps();
     private TencentProps tencent = new TencentProps();
 
+    // 阿里巴巴市场 API 专用配置，用于通用工具路由
+    private AlibabaMarketProps market = new AlibabaMarketProps();
+    // 通用第三方 API 配置 (用于非阿里市场的密钥)
+    private ThirdPartyApiProps thirdParty = new ThirdPartyApiProps();
+
     private AuthProps auth = new AuthProps();
 
     /** 阿里巴巴 (阿里云 Qwen) 配置 */
@@ -79,6 +84,19 @@ public class LlmProperties {
         private String secretId;
         private String secretKey;
         private String endpoint = "https://api.hunyuan.cloud.tencent.com/v1";
+    }
+
+    /** 【新增】：阿里巴巴市场 API 配置 (用于 APPCODE 鉴权) */
+    @Data
+    public static class AlibabaMarketProps {
+        // 用于调用阿里市场的 API 鉴权码
+        private String appCode;
+    }
+
+    @Data
+    public static class ThirdPartyApiProps {
+        // 用于调用非阿里市场的通用 Bearer Token 或 X-API-Key
+        private String apiKey;
     }
 
     /** API 鉴权配置 */

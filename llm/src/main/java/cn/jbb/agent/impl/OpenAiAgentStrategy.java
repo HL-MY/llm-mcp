@@ -7,7 +7,7 @@ import cn.jbb.core.LlmVendor;
 import cn.jbb.core.dto.OpenAiApiDto;
 import cn.jbb.exception.LlmException;
 import cn.jbb.factory.ToolStrategyFactory;
-import cn.jbb.strategy.LlmStrategy;
+import cn.jbb.agent.LlmStrategy;
 import cn.jbb.tools.ToolDefinition;
 import cn.jbb.tools.ToolStrategy;
 import com.fasterxml.jackson.core.JsonProcessingException;
