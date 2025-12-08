@@ -222,15 +222,15 @@
 
             <div id="tool-options">
                 <label>
-                    <input type="checkbox" class="tool-checkbox" data-toolname="WeatherTool" checked>
-                    启用天气查询 (WeatherTool)
+                    <input type="checkbox" class="tool-checkbox" data-toolname="NewToolName1" checked>
+                    启用新工具 1 (NewToolName1)
                 </label>
             </div>
         </div>
 
         <div id="chat-window">
             <div class="ai-message-container">
-                <div class="message ai-message">你好！我是 Agent 助手，你可以问我实时天气或未来3天预报。</div>
+                <div class="message ai-message">你好！我是 Agent 助手，请问有什么可以帮助你的吗？</div>
             </div>
         </div>
 
@@ -261,27 +261,16 @@
 
     let messageHistory = [];
 
-    // 【核心修复】: 合并 "规划" 和 "总结" 提示词
-    const DEFAULT_SYSTEM_PROMPT = "你是一个专业、简洁、口语化的天气助手，工作流程分为两步：规划和总结。" +
+    // 新的默认 System Prompt (更通用)
+    const DEFAULT_SYSTEM_PROMPT = "你是一个专业的智能助手，主要职责是根据用户的问题和可用的工具进行响应。" +
         "--- 1. 规划（何时调用工具）---" +
-        "工具（WeatherTool）可用时，必须优先使用。" +
-        "如果用户只提到了城市名（例如‘广州天气’），但没有指定时间，【你应该默认查询实时天气】，设置 forecast_type 为 'now'。" +
-        "用户提到“今天”“现在”“当前”等关键词时，调用 WeatherTool，设置 forecast_type 为 'now'。" +
-        "用户提到“明天”“后天”“未来”“预报”或类似表达（如“那明天呢”）时，调用 WeatherTool，设置 forecast_type 为 '3d'。" +
-        "每次必须调用工具获取最新数据，严禁依赖历史信息或自行编造。" +
+        "如果可用的工具能解决用户的问题，你必须优先使用工具。" +
+        "如果模型需要多次工具调用和思考，请保持严谨的逻辑。" +
         "--- 2. 总结（如何回答）---" +
-        "收到工具返回的 JSON 数据后，请遵循以下规则：" +
-        "严格依据数据回复，不使用任何未返回或历史信息。" +
-        "回答保持精确：" +
-        "重点：返回的数组中，第1个元素是'今天' (fxDate)，第2个元素是'明天'，第3个是'后天'。" +
-        "当用户只问“明天”时，你必须、也只能使用数组中的【第2个元素】(index 1) 回答。" +
-        "当用户只问“今天”或“现在”时，如果调用的是3d接口，你必须使用数组中的【第1个元素】(index 0) 回答。以此类推。" +
-        "不主动提供其他日期信息。" +
-        "表达简洁自然：突出天气状况、最高/最低温度等关键信息。" +
-        "避免使用专业术语，保持用户友好。" +
-        "如果数据中缺少某些信息，如实告知用户，不编造或假设。" +
-        "如果用户有其他问题，也请尽力回答。" +
-        "必须给出回复，不因数据复杂而回避。";
+        "严格依据工具返回的数据回复，不使用任何未返回或历史信息来编造内容。" +
+        "回答保持简洁自然，突出关键信息。" +
+        "如果工具返回错误，请礼貌地告知用户操作失败。" +
+        "如果用户有其他非工具相关问题，也请尽力回答。";
 
     // 页面加载时，填充 System 提示
     document.addEventListener('DOMContentLoaded', () => {
@@ -368,13 +357,15 @@
         const modelName = modelSelector.value;
         const systemPromptText = systemPromptInput.value;
 
+        // 统一格式为 LlmRequest.Message
         const messagesToSend = [
             { role: "system", content: systemPromptText },
             ...messageHistory
         ];
 
+        // 构造 ApiUnifiedRequest
         const apiRequest = {
-            vendor: "ALIBABA",
+            vendor: "ALIBABA", // 假设默认使用 ALIBABA
             request: {
                 model: modelName,
                 messages: messagesToSend
@@ -383,7 +374,8 @@
         };
 
         try {
-            const response = await fetch('/api/v1/agent/chat', {
+            // API 调用路径已修正为统一网关的 /api/v1/chat/completions
+            const response = await fetch('/api/v1/chat/completions', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
@@ -391,26 +383,35 @@
                 body: JSON.stringify(apiRequest)
             });
 
-            const endTime = performance.now();
-            const durationInSeconds = ((endTime - startTime) / 1000).toFixed(2);
-            const durationText = `耗时 ${durationInSeconds} 秒`;
             const data = await response.json();
             chatWindow.removeChild(loadingIndicatorContainer);
 
-            if (!response.ok) {
+            if (!response.ok || data.code !== 200) {
                 const errorMsg = data.message || JSON.stringify(data);
-                appendMessage('error', '请求失败: ' + errorMsg, durationText);
+                appendMessage('error', '请求失败: ' + errorMsg);
                 mcpOutput.innerText = "请求失败，无MCP信息。";
                 messageHistory.pop();
             } else {
-                const aiContent = data.message.content;
-                appendMessage('ai', aiContent, durationText);
-                messageHistory.push(data.message);
+                const llmResponse = data.data; // data.data 是 LlmResponse 对象
+                const aiContent = llmResponse.message.content;
 
-                if (data.toolCallLogs && data.toolCallLogs.length > 0) {
+                // 链路计时数据
+                const llmTime = llmResponse.llmCallTimeMs || 0;
+                const mcpTime = llmResponse.mcpCallTimeMs || 0;
+                const endTime = performance.now();
+                // 打印全链路时间 (包括网络传输和本地处理)
+                const totalDuration = ((endTime - startTime) / 1000).toFixed(2);
+                const durationText = `耗时 ${totalDuration} 秒 (LLM: ${llmTime}ms, MCP: ${mcpTime}ms)`;
+
+                appendMessage('ai', aiContent, durationText);
+                // 注意：这里需要推送的是 LLM 返回的 Message 对象，以便它包含 tool_calls
+                messageHistory.push(llmResponse.message);
+
+                if (llmResponse.toolCallLogs && llmResponse.toolCallLogs.length > 0) {
                     mcpOutput.innerText = "";
-                    data.toolCallLogs.forEach((log, index) => {
-                        mcpOutput.innerText += `--- MCP 调用 ${index + 1}: [${log.toolName}] ---\n\n`;
+                    llmResponse.toolCallLogs.forEach((log, index) => {
+                        mcpOutput.innerText += `--- MCP 调用 ${index + 1}: [${log.toolName}] ---\n`;
+                        mcpOutput.innerText += `执行耗时: ${log.executionTimeMs}ms\n\n`; // 显示单次 MCP 耗时
                         mcpOutput.innerText += "1. LLM 传入参数:\n";
                         mcpOutput.innerText += prettyPrintJson(log.requestArgs);
                         mcpOutput.innerText += "\n\n";
@@ -423,11 +424,8 @@
                 }
             }
         } catch (error) {
-            const endTime = performance.now();
-            const durationInSeconds = ((endTime - startTime) / 1000).toFixed(2);
-            const durationText = `耗时 ${durationInSeconds} 秒`;
             chatWindow.removeChild(loadingIndicatorContainer);
-            appendMessage('error', '请求失败: \n' + error.message, durationText);
+            appendMessage('error', '请求失败: \n' + error.message);
             mcpOutput.innerText = "请求失败: " + error.message;
             messageHistory.pop();
         } finally {

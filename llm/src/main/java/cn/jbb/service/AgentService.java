@@ -11,10 +11,8 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.List;
 
 /**
- * Agent 智能对话服务
- * <p>
- * 这是整个系统的“总调度室”。
- * 它的核心工作是：收到请求 -> 找到对应的大模型厂商（如阿里、腾讯） -> 让那个厂商去执行对话或调用工具。
+ * Agent 智能对话服务 ("总调度室")
+ * 负责：收到请求 -> 找到厂商实现类 -> 执行对话/工具调用 -> 记录全链路日志。
  */
 @Slf4j
 public class AgentService {
@@ -25,15 +23,39 @@ public class AgentService {
     }
 
     /**
-     * 接收来自 Controller 的调用
+     * 核心聊天方法，处理 Agent 逻辑和全链路追踪。
+     * @param vendor LLM 厂商标识
+     * @param request LLM 请求内容
+     * @param toolNames 允许使用的工具列表
+     * @return 统一的 LlmResponse，包含计时信息。
      */
     public LlmResponse chat(LlmVendor vendor, LlmRequest request, List<String> toolNames) {
+        long startTotalTime = System.currentTimeMillis(); // 记录总请求开始时间
+
         try {
-            // 1. 找人干活：根据传入的厂商名字，从工厂里拿出专门对接那个厂商的实现类
+            // 1. 获取厂商策略实现类
             AgentStrategy implementation = factory.getStrategy(vendor);
 
-            // 2. 开始执行：让这个实现类去和云端大模型交互
+            // 2. 执行 Agent 逻辑
             LlmResponse response = implementation.chatWithTools(request, toolNames);
+
+            long endTotalTime = System.currentTimeMillis();
+            long totalDuration = endTotalTime - startTotalTime; // 全链路耗时
+
+            // 提取 LLM 和 MCP 时间，默认 0L
+            Long llmTime = response.getLlmCallTimeMs() != null ? response.getLlmCallTimeMs() : 0L;
+            Long mcpTime = response.getMcpCallTimeMs() != null ? response.getMcpCallTimeMs() : 0L;
+
+            // 记录全链路追踪日志
+            String logMsg = String.format("Agent 调用完成. 厂商: [%s], 模型: [%s]. " +
+                            "全链路总耗时: %dms (LLM调用: %dms, MCP执行: %dms)",
+                    vendor,
+                    request.getModel(),
+                    totalDuration,
+                    llmTime,
+                    mcpTime);
+
+            log.info(logMsg);
 
             if (response.getMessage() != null) {
                 log.info("Agent 响应内容: {}", response.getMessage().getContent());

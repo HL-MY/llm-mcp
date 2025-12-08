@@ -18,7 +18,7 @@ import com.alibaba.dashscope.tools.*;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.google.gson.JsonParser; // 用于适配阿里 SDK
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import okhttp3.OkHttpClient;
@@ -31,16 +31,18 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
 /**
  * 阿里-Agent 策略实现
+ * 负责：对接阿里云通义千问 (Qwen) 的 Agent 能力，处理多轮对话和工具调用逻辑。
  */
 public class AlibabaAgentStrategy implements AgentStrategy {
 
     private static final Logger log = LoggerFactory.getLogger(AlibabaAgentStrategy.class);
 
-    // 总结阶段的最大重试次数 (应对模型偶尔返回空内容的情况)
+    // 总结阶段的最大重试次数
     private static final int MAX_SUMMARIZATION_RETRY = 2;
 
     private final OkHttpClient okHttpClient;
@@ -63,11 +65,17 @@ public class AlibabaAgentStrategy implements AgentStrategy {
         return LlmVendor.ALIBABA;
     }
 
+    /**
+     * 执行带工具调用的聊天逻辑
+     */
     @Override
     public LlmResponse chatWithTools(LlmRequest request, List<String> toolNames) {
-        log.debug("Alibaba Agent 开始处理, 工具数: {}", toolNames != null ? toolNames.size() : 0);
+        log.debug("Alibaba Agent 开始处理, 模型: {}, 工具数: {}", request.getModel(), toolNames != null ? toolNames.size() : 0);
 
-        // 1. 准备工具定义
+        long totalLlmCallTime = 0; // 累计 LLM 调用时间
+        AtomicLong totalMcpCallTime = new AtomicLong(0); // 累计 MCP 工具执行时间
+
+        // 1. 准备工具定义 (Schema)
         List<ToolDefinition> neutralTools = toolFactory.getSpecificToolDefinitions(toolNames);
         List<ToolBase> alibabaTools = convertToAlibabaTools(neutralTools);
 
@@ -75,6 +83,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
         List<Message> history = convertToSdkMessages(request);
 
         // === 第一步：调用大模型进行规划 (Planning) ===
+        long startLlm1 = System.currentTimeMillis();
         GenerationParam param1 = GenerationParam.builder()
                 .model(request.getModel())
                 .messages(history)
@@ -83,30 +92,30 @@ public class AlibabaAgentStrategy implements AgentStrategy {
                 .build();
 
         GenerationResult result1 = callQwenWithSdk(param1);
+        long endLlm1 = System.currentTimeMillis();
+        totalLlmCallTime += (endLlm1 - startLlm1); // 累加 LLM 耗时
+
         Message firstResponse = result1.getOutput().getChoices().get(0).getMessage();
         history.add(firstResponse);
 
         // 如果模型没有发起工具调用，直接返回结果
         if (firstResponse.getToolCalls() == null || firstResponse.getToolCalls().isEmpty()) {
-            return convertToLlmResponse(result1, null);
+            return convertToLlmResponse(result1, null, totalLlmCallTime, 0L);
         }
 
         log.info("Qwen 决定调用 {} 个工具 (开始并行执行)", firstResponse.getToolCalls().size());
-
-        // 获取用户最后的问题，用于智能过滤上下文
-        String lastUserQuery = getLastUserQuery(request);
 
         // === 第二步：并行执行工具 (Parallel Execution) ===
         List<CompletableFuture<ToolExecutionResult>> futures = firstResponse.getToolCalls().stream()
                 .filter(toolCall -> toolCall instanceof ToolCallFunction)
                 .map(toolCallBase -> {
                     ToolCallFunction toolCall = (ToolCallFunction) toolCallBase;
-                    // 将每个工具调用包装成一个异步任务
-                    return CompletableFuture.supplyAsync(() -> executeSingleTool(toolCall, lastUserQuery));
+                    // 将每个工具调用包装成一个异步任务，传入计时器
+                    return CompletableFuture.supplyAsync(() -> executeSingleTool(toolCall, totalMcpCallTime));
                 })
                 .collect(Collectors.toList());
 
-        // 阻塞等待所有工具执行完成 (耗时取决于最慢的那个工具)
+        // 阻塞等待所有工具执行完成
         CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
 
         // 收集执行结果
@@ -123,6 +132,8 @@ public class AlibabaAgentStrategy implements AgentStrategy {
             }
         }
 
+        long mcpCallTime = totalMcpCallTime.get(); // 获取累计的 MCP 执行时间
+
         // === 第三步：将工具结果回传给模型进行总结 (Summarization) ===
         GenerationParam param2 = GenerationParam.builder()
                 .model(request.getModel())
@@ -132,13 +143,19 @@ public class AlibabaAgentStrategy implements AgentStrategy {
                 .build();
 
         GenerationResult finalResult = null;
-        // 增加简单的重试机制，防止模型在收到大量工具结果后偶尔“罢工”返回空
-        for (int attempt = 1; attempt <= MAX_SUMMARIZATION_RETRY; attempt++) {
-            finalResult = callQwenWithSdk(param2);
-            LlmResponse resp = convertToLlmResponse(finalResult, toolCallLogs);
 
-            boolean isStrike = (resp.getMessage().getContent() == null || resp.getMessage().getContent().isEmpty())
-                    && resp.getFinishReason() == LlmResponse.FinishReason.STOP;
+        // 增加简单的重试机制
+        for (int attempt = 1; attempt <= MAX_SUMMARIZATION_RETRY; attempt++) {
+            long startLlm2 = System.currentTimeMillis();
+            finalResult = callQwenWithSdk(param2);
+            long endLlm2 = System.currentTimeMillis();
+            totalLlmCallTime += (endLlm2 - startLlm2); // 累加 LLM 耗时
+
+            // 使用本地方法简化响应构建，以便于检查空内容
+            LlmResponse simpleResp = convertToLlmResponse(finalResult, toolCallLogs, totalLlmCallTime, mcpCallTime);
+
+            boolean isStrike = (simpleResp.getMessage().getContent() == null || simpleResp.getMessage().getContent().isEmpty())
+                    && simpleResp.getFinishReason() == LlmResponse.FinishReason.STOP;
 
             if (!isStrike) {
                 break; // 结果正常，跳出重试
@@ -150,97 +167,65 @@ public class AlibabaAgentStrategy implements AgentStrategy {
             }
         }
 
-        return convertToLlmResponse(finalResult, toolCallLogs);
+        return convertToLlmResponse(finalResult, toolCallLogs, totalLlmCallTime, mcpCallTime);
     }
 
     /**
      * 执行单个工具的逻辑 (线程安全，供并行流调用)
      */
-    private ToolExecutionResult executeSingleTool(ToolCallFunction toolCall, String lastUserQuery) {
+    private ToolExecutionResult executeSingleTool(ToolCallFunction toolCall, AtomicLong totalMcpCallTime) {
         String toolName = toolCall.getFunction().getName();
         String requestArgs = toolCall.getFunction().getArguments();
         String toolResultJson;
-        String logPrefix = "[" + Thread.currentThread().getName() + "]";
 
-        log.debug("{} 开始执行工具: {}", logPrefix, toolName);
+        long startTool = System.currentTimeMillis(); // 计时开始
+
+        log.debug("开始执行工具: {}", toolName);
 
         try {
             ToolStrategy tool = toolFactory.getStrategy(toolName);
             // 使用 Jackson 解析参数字符串
             JsonNode argsNode = objectMapper.readTree(requestArgs);
-            toolResultJson = tool.execute(argsNode);
+            toolResultJson = tool.execute(argsNode); // 执行 MCP 逻辑
         } catch (Exception e) {
-            log.error("{} Tool [{}] 执行失败: {}", logPrefix, toolName, e.getMessage());
+            log.error("Tool [{}] 执行失败: {}", toolName, e.getMessage());
             toolResultJson = "{\"error\": \"工具执行失败: " + e.getMessage() + "\"}";
         }
 
-        // 智能过滤 (针对天气等特定场景优化 Token)
-        String finalToolResult = toolResultJson;
-        if ("WeatherTool".equals(toolName) && requestArgs.contains("3d")) {
-            finalToolResult = filterWeatherForecast(toolResultJson, lastUserQuery);
-        }
+        long endTool = System.currentTimeMillis();
+        long executionTimeMs = endTool - startTool;
+        totalMcpCallTime.addAndGet(executionTimeMs); // 累加 MCP 执行时间
 
-        // 构建调用日志 (用于前端展示 MCP 过程)
+        // 构建调用日志
         LlmResponse.ToolCallLog logEntry = LlmResponse.ToolCallLog.builder()
                 .toolName(toolName)
                 .requestArgs(requestArgs)
-                .result(finalToolResult)
+                .result(toolResultJson)
+                .executionTimeMs(executionTimeMs) // 记录单次执行耗时
                 .build();
 
         // 构建回传给模型的消息
         Message toolMessage = Message.builder()
                 .role(Role.TOOL.getValue())
                 .toolCallId(toolCall.getId())
-                .content(finalToolResult)
+                .content(toolResultJson)
                 .build();
 
         return new ToolExecutionResult(logEntry, toolMessage);
     }
 
-    /**
-     * 智能过滤天气预报数据 (使用 Jackson)
-     * 防止一次性返回过多无关日期的数据浪费 Token
-     */
-    private String filterWeatherForecast(String jsonResult, String userQuery) {
-        try {
-            if (jsonResult == null || jsonResult.contains("{\"error\"")) return jsonResult;
-
-            JsonNode root = objectMapper.readTree(jsonResult);
-            if (!root.isArray() || root.isEmpty()) return jsonResult;
-
-            int targetIndex = -1;
-            if (userQuery.contains("明天") && !userQuery.contains("后天")) targetIndex = 1;
-            else if (userQuery.contains("后天")) targetIndex = 2;
-            else if (userQuery.contains("今天")) targetIndex = 0;
-
-            if (targetIndex != -1 && root.size() > targetIndex) {
-                JsonNode targetData = root.get(targetIndex);
-                // 将单条数据重新包装为数组返回，保持格式一致性
-                ArrayNode newArray = objectMapper.createArrayNode();
-                newArray.add(targetData);
-                return objectMapper.writeValueAsString(newArray);
-            }
-            return jsonResult;
-        } catch (Exception e) {
-            log.warn("智能过滤解析失败，降级返回原始数据", e);
-            return jsonResult;
-        }
-    }
+    // 移除了 filterWeatherForecast 方法和 getLastUserQuery 方法
 
     /**
      * 将中立的 ToolDefinition 转换为阿里 SDK 的 ToolBase 对象
-     * 注意：阿里 SDK 内部强依赖 Gson 的 JsonObject 作为 Schema 描述
      */
     private List<ToolBase> convertToAlibabaTools(List<ToolDefinition> neutralTools) {
         if (neutralTools == null) return Collections.emptyList();
 
         return neutralTools.stream().map(tool -> {
             try {
-                // 将 Jackson 的 JsonNode 转换为 JSON 字符串
+                // 将 Jackson 的 JsonNode 转换为 Gson 的 JsonObject (适配 SDK 内部依赖)
                 String jsonSchema = tool.getProperties().toString();
-
-                // 使用 SDK 内部依赖的 Gson 解析为 com.google.gson.JsonObject
-                // 这是适配 SDK 必须的一步，不代表业务逻辑依赖 Gson
                 com.google.gson.JsonObject gsonProps = com.google.gson.JsonParser.parseString(jsonSchema).getAsJsonObject();
 
                 FunctionDefinition func = FunctionDefinition.builder()
@@ -259,8 +244,9 @@ public class AlibabaAgentStrategy implements AgentStrategy {
         }).filter(java.util.Objects::nonNull).collect(Collectors.toList());
     }
 
-    // --- 辅助方法 ---
-
+    /**
+     * 调用 Qwen SDK 的封装方法
+     */
     private GenerationResult callQwenWithSdk(GenerationParam param) {
         try {
             return generation.call(param);
@@ -269,6 +255,9 @@ public class AlibabaAgentStrategy implements AgentStrategy {
         }
     }
 
+    /**
+     * 将内部的 LlmRequest.Message 转换为阿里 SDK 的 Message
+     */
     private List<Message> convertToSdkMessages(LlmRequest request) {
         return request.getMessages().stream()
                 .filter(msg -> msg.getRole() != null && !msg.getRole().isEmpty() &&
@@ -280,15 +269,13 @@ public class AlibabaAgentStrategy implements AgentStrategy {
                 .collect(Collectors.toList());
     }
 
-    private String getLastUserQuery(LlmRequest request) {
-        return request.getMessages().stream()
-                .filter(msg -> "user".equals(msg.getRole()))
-                .reduce((first, second) -> second)
-                .map(LlmRequest.Message::getContent)
-                .orElse("");
-    }
-
-    private LlmResponse convertToLlmResponse(GenerationResult sdkResult, List<LlmResponse.ToolCallLog> toolCallLogs) {
+    /**
+     * 将阿里 SDK 结果转换为统一的 LlmResponse DTO (包含计时参数)
+     */
+    private LlmResponse convertToLlmResponse(GenerationResult sdkResult,
+                                             List<LlmResponse.ToolCallLog> toolCallLogs,
+                                             long llmCallTimeMs,
+                                             long mcpCallTimeMs) {
         try {
             String rawResponse = objectMapper.writeValueAsString(sdkResult);
 
@@ -307,6 +294,8 @@ public class AlibabaAgentStrategy implements AgentStrategy {
                         .finishReason(LlmStrategy.mapFinishReason(choice.getFinishReason()))
                         .usage(LlmResponse.Usage.builder().build())
                         .toolCallLogs(toolCallLogs)
+                        .llmCallTimeMs(llmCallTimeMs)
+                        .mcpCallTimeMs(mcpCallTimeMs)
                         .rawResponse(rawResponse)
                         .build();
             }
@@ -327,6 +316,8 @@ public class AlibabaAgentStrategy implements AgentStrategy {
                     .finishReason(LlmStrategy.mapFinishReason(choice.getFinishReason()))
                     .usage(usage)
                     .toolCallLogs(toolCallLogs)
+                    .llmCallTimeMs(llmCallTimeMs)
+                    .mcpCallTimeMs(mcpCallTimeMs)
                     .rawResponse(rawResponse)
                     .build();
         } catch (JsonProcessingException e) {

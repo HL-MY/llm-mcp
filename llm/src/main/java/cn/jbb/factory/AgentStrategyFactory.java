@@ -16,13 +16,15 @@ import java.util.stream.Collectors;
 
 /**
  * Agent 策略工厂
+ * 负责：根据厂商标识返回对应的 AgentStrategy 实现。
+ * 优先返回原生实现，否则尝试创建通用的 OpenAI 兼容策略。
  */
 @Component
 public class AgentStrategyFactory {
 
     private final Map<LlmVendor, AgentStrategy> nativeStrategyMap;
 
-    // 注入依赖，用于创建通用 Agent
+    // 依赖注入，用于创建通用 Agent
     private final LlmProperties properties;
     private final OkHttpClient okHttpClient;
     private final ObjectMapper objectMapper;
@@ -38,32 +40,36 @@ public class AgentStrategyFactory {
         this.objectMapper = objectMapper;
         this.toolFactory = toolFactory;
 
-        // 1. 收集所有原生实现的 Bean
+        // 1. 收集所有原生实现的 Bean (如 AlibabaAgentStrategy)
         this.nativeStrategyMap = strategies.stream()
                 .collect(Collectors.toMap(AgentStrategy::getVendorName, Function.identity()));
     }
 
+    /**
+     * 根据厂商标识获取 Agent 策略实现
+     * 优先查找原生实现，找不到则创建通用策略。
+     */
     public AgentStrategy getStrategy(LlmVendor vendor) {
-        // 2. 优先查找是否有原生的 Bean (比如 AlibabaAgentStrategy)
+        // 2. 优先查找是否有原生的实现类
         if (nativeStrategyMap.containsKey(vendor)) {
             return nativeStrategyMap.get(vendor);
         }
 
-        // 3. 如果没有原生 Bean，创建通用的 OpenAI 策略
+        // 3. 如果没有原生实现，创建通用的 OpenAI 兼容策略
         return createGenericOpenAiStrategy(vendor);
     }
 
+    /**
+     * 创建一个通用的 OpenAI 兼容 Agent 策略实例
+     */
     private AgentStrategy createGenericOpenAiStrategy(LlmVendor vendor) {
         String apiKey = null;
         String endpoint = null;
 
-        // 根据厂商枚举，从配置类里取值
+        // 根据厂商枚举，从配置类里获取 Key 和 Endpoint
         switch (vendor) {
             case ALIBABA:
-                // 理论上阿里应该走原生，但如果原生Bean未加载，这里作为兜底
                 apiKey = properties.getAlibaba().getApiKey();
-                // 阿里通常没有统一的 openai endpoint 配置在 properties 里，这里留空或需要额外配置
-                // 如果你的 yaml 里有 endpoint 可以加，这里暂且置空，依靠 factory 逻辑 fallback
                 break;
             case DEEPSEEK:
                 apiKey = properties.getDeepseek().getApiKey();
@@ -90,11 +96,8 @@ public class AgentStrategyFactory {
                 endpoint = properties.getBaidu().getEndpoint();
                 break;
             case TENCENT:
-                // 腾讯混元在 properties 里是 secretId/secretKey
-                // 如果使用 OpenAI 兼容接口，通常是用 Key 作为 Bearer Token
-                apiKey = properties.getTencent().getSecretKey();
-                endpoint = properties.getTencent().getEndpoint();
-                break;
+                // 腾讯认证方式特殊，不支持通用 OpenAI 接口
+                throw new LlmException("厂商 [" + vendor + "] 需要原生 Agent 实现，不支持通用 OpenAI 兼容接口。");
             default:
                 throw new LlmException("未找到厂商 [" + vendor + "] 的 Agent 实现，且该厂商未配置通用 OpenAI 支持。");
         }
@@ -103,15 +106,13 @@ public class AgentStrategyFactory {
             throw new LlmException("厂商 [" + vendor + "] 的 API Key 未配置，无法创建 Agent。");
         }
 
-        // 确保 Endpoint 也不为空
         if (endpoint == null || endpoint.isEmpty()) {
-            // 针对 ALIBABA 这种可能没有 endpoint 的特殊情况做个容错，或者抛出异常
             if (vendor != LlmVendor.ALIBABA) {
                 throw new LlmException("厂商 [" + vendor + "] 的 Endpoint 未配置");
             }
         }
 
-        // 返回一个全新的、配置好的通用 Agent
+        // 返回一个全新的通用 Agent
         return new OpenAiAgentStrategy(
                 vendor,
                 endpoint,

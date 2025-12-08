@@ -53,10 +53,6 @@ spring:
 # LLM 厂商的 Key (从Nacos或本地dev获取)
 # 注意: 本地配置会覆盖 Nacos
 llm:
-  # 【修改】: 和风天气 (QWeather) 的 Key
-  qweather:
-    api-key: c0b3a7f831e14fb8801f0ea3d77ef493
-    api-host: https://np759fwptu.re.qweatherapi.com
   auth:
     enabled: true # 开启鉴权
     api-key: "sk-jbb-internal-secret-key-8888" # 设置你自己的密钥

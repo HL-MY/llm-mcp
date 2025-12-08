@@ -1,7 +1,7 @@
 package cn.jbb.controller;
 
 import cn.jbb.common.R;
-import cn.jbb.core.ApiAgentRequest; // 建议重命名为 ApiUnifiedRequest
+import cn.jbb.core.ApiUnifiedRequest;
 import cn.jbb.core.LlmResponse;
 import cn.jbb.service.AgentService;
 import jakarta.validation.Valid;
@@ -15,6 +15,7 @@ import java.util.Collections;
 
 /**
  * 统一智能对话入口
+ * 接收所有 LLM Agent 请求，分发给 AgentService 处理。
  */
 @RestController
 @RequestMapping("/api/v1/chat")
@@ -29,13 +30,18 @@ public class UnifiedChatController {
 
     /**
      * 统一对话接口
+     * 接收包含厂商、模型、消息和工具列表的请求，调用 Agent 服务执行。
+     * @param apiRequest 统一的 Agent 请求 DTO (ApiAgentRequest)
+     * @return 统一的响应体 R<LlmResponse>
      */
     @PostMapping("/completions")
-    public R<LlmResponse> chat(@Valid @RequestBody ApiAgentRequest apiRequest) {
+    public R<LlmResponse> chat(@Valid @RequestBody ApiUnifiedRequest apiRequest) {
+        // 确保工具列表非空
         if (apiRequest.getTools() == null) {
             apiRequest.setTools(Collections.emptyList());
         }
-        // 直接调用 AgentService，它能处理所有情况
+
+        // 调用核心服务执行 Agent 逻辑
         LlmResponse response = agentService.chat(
                 apiRequest.getVendor(),
                 apiRequest.getRequest(),

@@ -10,6 +10,7 @@ import cn.jbb.factory.ToolStrategyFactory;
 import cn.jbb.strategy.LlmStrategy;
 import cn.jbb.tools.ToolDefinition;
 import cn.jbb.tools.ToolStrategy;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -18,13 +19,16 @@ import lombok.extern.slf4j.Slf4j;
 import okhttp3.*;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
 /**
- * 通用-Agent 策略实现
+ * 通用-Agent 策略实现 (兼容 OpenAI API 规范)
+ * 负责：对接所有兼容 OpenAI API 的厂商 (如 Kimi, DeepSeek, 百度等)，处理多轮工具调用。
  */
 @Slf4j
 public class OpenAiAgentStrategy implements AgentStrategy {
@@ -48,6 +52,7 @@ public class OpenAiAgentStrategy implements AgentStrategy {
         this.vendor = vendor;
         this.apiUrl = apiUrl;
         this.apiKey = apiKey;
+        // 增加 readTimeout，防止 LLM 超时
         this.okHttpClient = okHttpClient.newBuilder()
                 .readTimeout(60, TimeUnit.SECONDS)
                 .build();
@@ -60,9 +65,17 @@ public class OpenAiAgentStrategy implements AgentStrategy {
         return this.vendor;
     }
 
+    /**
+     * 执行带工具调用的聊天逻辑 (多轮思考循环)
+     */
     @Override
     public LlmResponse chatWithTools(LlmRequest request, List<String> toolNames) {
         log.info("[{}] Agent 启动, 模型: {}, 工具数: {}", vendor, request.getModel(), toolNames == null ? 0 : toolNames.size());
+
+        // 计时器和日志
+        long totalLlmCallTime = 0;
+        AtomicLong totalMcpCallTime = new AtomicLong(0);
+        List<LlmResponse.ToolCallLog> totalToolCallLogs = new ArrayList<>();
 
         // 1. 准备 Request 上下文
         List<OpenAiApiDto.Message> conversation = request.getMessages().stream()
@@ -79,12 +92,16 @@ public class OpenAiAgentStrategy implements AgentStrategy {
         // 3. 执行思考循环 (最大 5 次)
         int maxLoops = 5;
         LlmResponse finalResponse = null;
+        OpenAiApiDto.Response apiResp = null; // 存储最后一轮的原始响应
 
         for (int i = 0; i < maxLoops; i++) {
             log.debug("[{}] 第 {} 轮思考...", vendor, i + 1);
 
-            // 发起 HTTP 调用
-            OpenAiApiDto.Response apiResp = callOpenAiApi(request.getModel(), conversation, sdkTools, request.getTemperature());
+            // 发起 HTTP 调用 (LLM 规划或总结)
+            long startLlm = System.currentTimeMillis();
+            apiResp = callOpenAiApi(request.getModel(), conversation, sdkTools, request.getTemperature());
+            long endLlm = System.currentTimeMillis();
+            totalLlmCallTime += (endLlm - startLlm); // 累加 LLM 调用时间
 
             if (apiResp.getChoices() == null || apiResp.getChoices().isEmpty()) {
                 throw new LlmException("大模型未返回有效 Choice");
@@ -96,16 +113,17 @@ public class OpenAiAgentStrategy implements AgentStrategy {
             // 将模型的回复追加到历史记录中
             conversation.add(responseMsg);
 
-            // 判断是否结束: 如果 finish_reason 不是 tool_calls，说明模型已经给出了最终文本
+            // 判断是否结束: 如果 finish_reason 不是 tool_calls，说明模型给出了最终文本
             boolean isToolCall = "tool_calls".equals(choice.getFinishReason()) ||
                     (responseMsg.getToolCalls() != null && !responseMsg.getToolCalls().isEmpty());
 
             if (!isToolCall) {
-                finalResponse = convertToLlmResponse(apiResp);
+                // 最后一轮 LLM 调用，构建最终响应并返回
+                finalResponse = convertToLlmResponse(apiResp, totalToolCallLogs, totalLlmCallTime, totalMcpCallTime.get());
                 break;
             }
 
-            // --- 并行处理工具调用 ---
+            // --- 并行处理工具调用 (MCP 执行) ---
             List<OpenAiApiDto.ToolCall> toolCalls = responseMsg.getToolCalls();
             log.info("[{}] 模型请求执行 {} 个工具", vendor, toolCalls.size());
 
@@ -116,13 +134,12 @@ public class OpenAiAgentStrategy implements AgentStrategy {
                         String funcArgs = toolCall.getFunction().getArguments();
                         String toolResult;
 
+                        long startTool = System.currentTimeMillis(); // 计时开始
                         log.debug("线程[{}] 执行工具: {}", Thread.currentThread().getName(), funcName);
 
                         try {
-                            // 1. 找到工具
+                            // 1. 找到工具并执行
                             ToolStrategy tool = toolFactory.getStrategy(funcName);
-
-                            // 2. 执行工具
                             JsonNode argsJson = objectMapper.readTree(funcArgs);
                             toolResult = tool.execute(argsJson);
 
@@ -131,7 +148,19 @@ public class OpenAiAgentStrategy implements AgentStrategy {
                             toolResult = "{\"error\": \"" + e.getMessage() + "\"}";
                         }
 
-                        // 3. 构建 Tool 类型的消息
+                        long endTool = System.currentTimeMillis();
+                        long executionTimeMs = endTool - startTool;
+                        totalMcpCallTime.addAndGet(executionTimeMs); // 累加 MCP 执行时间
+
+                        // 3. 记录工具调用日志
+                        totalToolCallLogs.add(LlmResponse.ToolCallLog.builder()
+                                .toolName(funcName)
+                                .requestArgs(funcArgs)
+                                .result(toolResult)
+                                .executionTimeMs(executionTimeMs)
+                                .build());
+
+                        // 4. 构建 Tool 类型的消息，回传给 LLM
                         return OpenAiApiDto.Message.builder()
                                 .role("tool")
                                 .toolCallId(callId)
@@ -147,11 +176,13 @@ public class OpenAiAgentStrategy implements AgentStrategy {
             for (CompletableFuture<OpenAiApiDto.Message> future : futures) {
                 conversation.add(future.join());
             }
-
-            // 循环继续 -> 带着工具结果，再次请求模型进行总结
         }
 
         if (finalResponse == null) {
+            // 如果循环超限，返回最后一次的响应，或者抛出异常
+            if (apiResp != null) {
+                return convertToLlmResponse(apiResp, totalToolCallLogs, totalLlmCallTime, totalMcpCallTime.get());
+            }
             throw new LlmException("Agent 循环次数超限 (" + maxLoops + ")，未能获得最终结果");
         }
 
@@ -159,7 +190,7 @@ public class OpenAiAgentStrategy implements AgentStrategy {
     }
 
     /**
-     * 底层 HTTP 调用逻辑
+     * 底层 HTTP 调用逻辑 (模拟 OpenAI 规范)
      */
     private OpenAiApiDto.Response callOpenAiApi(String model,
                                                 List<OpenAiApiDto.Message> messages,
@@ -177,18 +208,12 @@ public class OpenAiAgentStrategy implements AgentStrategy {
             String jsonBody = objectMapper.writeValueAsString(apiReq);
 
             String fullUrl = apiUrl;
-            if (fullUrl == null) {
+            // 确保 URL 完整
+            if (fullUrl == null || fullUrl.isEmpty()) {
                 throw new LlmException("API Endpoint 为空");
             }
-            if (!fullUrl.startsWith("http")) {
-                fullUrl = "https://" + fullUrl;
-            }
             if (!fullUrl.endsWith("/chat/completions")) {
-                if (fullUrl.endsWith("/")) {
-                    fullUrl = fullUrl + "chat/completions";
-                } else {
-                    fullUrl = fullUrl + "/chat/completions";
-                }
+                fullUrl = fullUrl.endsWith("/") ? fullUrl + "chat/completions" : fullUrl + "/chat/completions";
             }
 
             Request httpRequest = new Request.Builder()
@@ -218,10 +243,12 @@ public class OpenAiAgentStrategy implements AgentStrategy {
     private OpenAiApiDto.Tool convertTool(ToolDefinition def) {
         JsonNode rawProperties = def.getProperties();
 
+        // 封装 properties 为 parameters: { "type": "object", "properties": {...} }
         ObjectNode parametersWrapper = objectMapper.createObjectNode();
         parametersWrapper.put("type", "object");
         parametersWrapper.set("properties", rawProperties);
 
+        // 添加 required 字段
         ArrayNode requiredArray = parametersWrapper.putArray("required");
         if (def.getRequired() != null && !def.getRequired().isEmpty()) {
             for (String req : def.getRequired()) {
@@ -239,7 +266,13 @@ public class OpenAiAgentStrategy implements AgentStrategy {
                 .build();
     }
 
-    private LlmResponse convertToLlmResponse(OpenAiApiDto.Response resp) {
+    /**
+     * 转换响应 (新增日志和时间参数)
+     */
+    private LlmResponse convertToLlmResponse(OpenAiApiDto.Response resp,
+                                             List<LlmResponse.ToolCallLog> toolCallLogs,
+                                             long llmCallTimeMs,
+                                             long mcpCallTimeMs) {
         OpenAiApiDto.Choice choice = resp.getChoices().get(0);
         OpenAiApiDto.Usage u = resp.getUsage();
 
@@ -249,6 +282,14 @@ public class OpenAiAgentStrategy implements AgentStrategy {
                 .totalTokens(u.getTotalTokens())
                 .build() : LlmResponse.Usage.builder().build();
 
+        String rawResponse;
+        try {
+            rawResponse = objectMapper.writeValueAsString(resp);
+        } catch (JsonProcessingException e) {
+            log.warn("序列化原始响应失败: {}", e.getMessage());
+            rawResponse = "Serialization failed: " + e.getMessage();
+        }
+
         return LlmResponse.builder()
                 .id(resp.getId())
                 .message(LlmResponse.Message.builder()
@@ -257,6 +298,10 @@ public class OpenAiAgentStrategy implements AgentStrategy {
                         .build())
                 .finishReason(LlmStrategy.mapFinishReason(choice.getFinishReason()))
                 .usage(usage)
+                .toolCallLogs(toolCallLogs)
+                .llmCallTimeMs(llmCallTimeMs)
+                .mcpCallTimeMs(mcpCallTimeMs)
+                .rawResponse(rawResponse)
                 .build();
     }
 }
