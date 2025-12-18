@@ -17,7 +17,7 @@
     "paramMapping": {
       "city": "area"
     },
-    "cacheExpirySeconds": 3600
+    "cacheExpirySeconds": 0
   },
   {
     "name": "OilPriceTool",
@@ -37,7 +37,7 @@
     "paramMapping": {
       "province": "prov"
     },
-    "cacheExpirySeconds": 21600
+    "cacheExpirySeconds": 0
   },
   {
     "name": "GoldPriceTool",
@@ -75,7 +75,7 @@
       }
     },
     "required": ["areaName"],
-    "cacheExpirySeconds": 600
+    "cacheExpirySeconds": 0
   },
   {
     "name": "ExchangeRateTool",
@@ -95,7 +95,7 @@
     "paramMapping": {
       "currency": "from"
     },
-    "cacheExpirySeconds": 300
+    "cacheExpirySeconds": 0
   },
   {
     "name": "TimezoneTool",

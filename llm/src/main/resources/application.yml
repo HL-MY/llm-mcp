@@ -1,3 +1,4 @@
+# hl-my/awit-llm-mcp/awit-llm-mcp-97be930171546aca54ae2d0a2fe97378bb0f8ca2/llm/src/main/resources/application.yml
 # 通用配置
 spring:
   application:
@@ -58,6 +59,10 @@ llm:
     api-key: "sk-jbb-internal-secret-key-8888" # 设置你自己的密钥
     ip-whitelist:
       - "127.0.0.1"      # 允许本机
+      - "192.168.0.20"   # 【新增】：允许您的客户端 IP 访问
+  # 【新增】：阿里云市场 APPCODE 配置
+  market:
+    app-code: fffc7832e97b44afa72a7c681fe8a306 # 您的 APPCODE
 ---
 # --- 测试环境 (test) 配置 ---
 spring:

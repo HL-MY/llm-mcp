@@ -10,7 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.redis.core.StringRedisTemplate; // 【新增】
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.util.DigestUtils;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -71,6 +71,7 @@ public class GenericApiTool implements ToolStrategy {
 
     /**
      * 【核心执行逻辑】：通用 HTTP 调用、条件缓存和结果处理
+     * 【修改】：增强错误信息透传
      */
     @Override
     public String execute(JsonNode arguments) {
@@ -136,10 +137,17 @@ public class GenericApiTool implements ToolStrategy {
 
             // 6. 执行 API 调用并处理结果
             try (Response response = okHttpClient.newCall(requestBuilder.build()).execute()) {
-                if (!response.isSuccessful() || response.body() == null) {
-                    throw new LlmException("API 调用失败，HTTP Code: " + response.code());
+                // 确保读取 body，无论成功与否
+                String rawBody = response.body() != null ? response.body().string() : "";
+
+                if (!response.isSuccessful()) {
+                    // API 返回非 2xx 状态码
+                    log.error("[{}] API 调用失败，HTTP Code: {}，原始响应体：{}", metadata.getName(), response.code(), rawBody);
+
+                    // 返回包含 HTTP 状态码和原始体内容的 JSON 错误给 LLM
+                    return String.format("{\"error\": \"API调用失败\", \"tool\": \"%s\", \"http_code\": %d, \"raw_response\": %s}",
+                            metadata.getName(), response.code(), rawBody);
                 }
-                String rawBody = response.body().string();
 
                 String finalResult = extractAndTrimResult(rawBody);
 
@@ -157,9 +165,10 @@ public class GenericApiTool implements ToolStrategy {
 
         } catch (Exception e) {
             log.error("[{}] 通用工具执行失败", metadata.getName(), e);
-            // 确保返回 JSON 错误给 LLM
-            return String.format("{\"error\": \"API调用失败\", \"tool\": \"%s\", \"details\": \"%s\"}",
-                    metadata.getName(), e.getMessage());
+            // 兜底错误处理
+            String safeMessage = e.getMessage() != null ? e.getMessage().replace("\"", "'") : "Unknown Error";
+            return String.format("{\"error\": \"工具执行系统错误\", \"tool\": \"%s\", \"details\": \"%s\"}",
+                    metadata.getName(), safeMessage);
         }
     }
 
@@ -171,8 +180,6 @@ public class GenericApiTool implements ToolStrategy {
         // 使用 MD5 确保 Key 长度固定且唯一
         return "mcp:cache:" + DigestUtils.md5DigestAsHex(baseKey.getBytes(StandardCharsets.UTF_8));
     }
-
-    // ... (argumentsToMap 和 extractAndTrimResult 保持不变)
 
     private Map<String, String> argumentsToMap(JsonNode arguments) {
         Map<String, String> paramMap = new HashMap<>();

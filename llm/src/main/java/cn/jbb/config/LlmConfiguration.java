@@ -2,6 +2,7 @@ package cn.jbb.config;
 
 import cn.jbb.agent.AgentStrategy;
 import cn.jbb.agent.impl.AlibabaAgentStrategy;
+import cn.jbb.agent.impl.TencentAgentStrategy;
 import cn.jbb.factory.AgentStrategyFactory;
 import cn.jbb.factory.ToolStrategyFactory;
 import cn.jbb.service.AgentService;
@@ -150,4 +151,23 @@ public class LlmConfiguration {
         return new AlibabaAgentStrategy(okHttpClient, toolFactory, objectMapper, generation);
     }
 
+    /**
+     * 腾讯原生 Agent 策略实现 Bean。
+     * 仅在配置了 SecretId/SecretKey 时创建。
+     */
+    @Bean
+    @ConditionalOnProperty(prefix = "llm.tencent", name = {"secret-id", "secret-key"})
+    @ConditionalOnBean({OkHttpClient.class, ToolStrategyFactory.class})
+    public AgentStrategy tencentAgentStrategy(LlmProperties properties,
+                                              OkHttpClient okHttpClient,
+                                              ToolStrategyFactory toolFactory,
+                                              ObjectMapper objectMapper) {
+        log.info("正在创建腾讯混元AI代理策略实例...");
+        return new TencentAgentStrategy(
+                properties.getTencent(),
+                okHttpClient,
+                toolFactory,
+                objectMapper
+        );
+    }
 }
