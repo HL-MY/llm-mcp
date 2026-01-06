@@ -15,6 +15,7 @@ import com.alibaba.dashscope.aigc.generation.GenerationResult;
 import com.alibaba.dashscope.common.Message;
 import com.alibaba.dashscope.common.Role;
 import com.alibaba.dashscope.tools.*;
+import com.alibaba.dashscope.utils.JsonUtils;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -70,7 +71,7 @@ public class AlibabaAgentStrategy implements AgentStrategy {
     @Override
     public LlmResponse chatWithTools(LlmRequest request, List<String> toolNames) {
         log.debug("Alibaba Agent 开始处理, 模型: {}, 工具数: {}", request.getModel(), toolNames != null ? toolNames.size() : 0);
-
+        log.info("Alibaba Agent chatWithTools 开始处理, request信息：{}",JsonUtils.toJson(request));
         long totalLlmCallTime = 0; // 累计 LLM 调用时间
         AtomicLong totalMcpCallTime = new AtomicLong(0); // 累计 MCP 工具执行时间
 
@@ -89,7 +90,9 @@ public class AlibabaAgentStrategy implements AgentStrategy {
                 .tools(alibabaTools)
                 .resultFormat(GenerationParam.ResultFormat.MESSAGE)
                 .build();
-
+        if (!CollectionUtils.isEmpty(param1.getMessages())){
+            log.info("-----用户输入-----：{}", JsonUtils.toJson(param1.getMessages().get(param1.getMessages().size() - 1)));
+        }
         GenerationResult result1 = callQwenWithSdk(param1);
         long endLlm1 = System.currentTimeMillis();
         totalLlmCallTime += (endLlm1 - startLlm1); // 累加 LLM 耗时

@@ -130,5 +130,41 @@
     },
     "required": ["symbol"],
     "cacheExpirySeconds": 0
+  },
+
+  {
+    "name": "DoctorScheduleInfoTool",
+    "description": "【医院门诊排班工具】用于查询医生出诊时间、科室排班表、挂号费用等。当用户问'某医生什么时候有号'、'XX科有哪些专家'等相关信息时调用。",
+    "host": "http://127.0.0.1:8041",
+    "path": "/admin/hospital/getDoctorScheduleInfo",
+    "method": "GET",
+    "authType": "SIGNATURE",
+    "resultPath": "",
+    "properties": {
+      "deptName": {
+        "type": "string",
+        "description": "查询科室门诊医生信息、专科信息，例如'外科儿科教授门诊'、'呼吸专科'等"
+      }
+    },
+    "required": ["deptName"],
+    "cacheExpirySeconds": 0
+  },
+
+  {
+    "name": "DeptFloorInfoTool",
+    "description": "【医院楼层导航工具】用于查询某个科室在医院的哪栋楼、哪一层。当用户询问'XX科在哪'、'怎么去XX科'等相关的问题时调用。。",
+    "host": "http://127.0.0.1:8041",
+    "path": "/admin/hospital/getDeptFloorInfo",
+    "method": "GET",
+    "authType": "SIGNATURE",
+    "resultPath": "",
+    "properties": {
+      "deptName": {
+        "type": "string",
+        "description": "需要查询的科室标准名称，例如：'呼吸内科'、'心血管内科'。"
+      }
+    },
+    "required": ["deptName"],
+    "cacheExpirySeconds": 0
   }
 ]

@@ -34,13 +34,15 @@ public class ToolRegistrationConfig {
     private final OkHttpClient okHttpClient;
     // 【新增】：Redis Template 依赖
     private final StringRedisTemplate redisTemplate;
+    private final AuthConfig authConfig;
 
     // 【修正构造函数】：注入 StringRedisTemplate
-    public ToolRegistrationConfig(ObjectMapper objectMapper, LlmProperties properties, OkHttpClient okHttpClient, StringRedisTemplate redisTemplate) {
+    public ToolRegistrationConfig(ObjectMapper objectMapper, LlmProperties properties, OkHttpClient okHttpClient, StringRedisTemplate redisTemplate, AuthConfig authConfig) {
         this.objectMapper = objectMapper;
         this.properties = properties;
         this.okHttpClient = okHttpClient;
         this.redisTemplate = redisTemplate;
+        this.authConfig = authConfig;
     }
 
     /**
@@ -61,7 +63,8 @@ public class ToolRegistrationConfig {
                                     okHttpClient,
                                     objectMapper,
                                     properties,
-                                    redisTemplate // 【新增】：传递 RedisTemplate
+                                    redisTemplate, // 【新增】：传递 RedisTemplate
+                                    authConfig
                             )
                     )
                     .collect(Collectors.toList());

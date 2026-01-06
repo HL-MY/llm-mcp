@@ -2,6 +2,7 @@ package cn.jbb.controller;
 
 import cn.jbb.common.R;
 import cn.jbb.core.ApiUnifiedRequest;
+import cn.jbb.core.LlmRequest;
 import cn.jbb.core.LlmResponse;
 import cn.jbb.service.AgentService;
 import jakarta.validation.Valid;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Arrays;
 import java.util.Collections;
 
 /**
@@ -48,5 +50,25 @@ public class UnifiedChatController {
                 apiRequest.getTools()
         );
         return R.success(response);
+    }
+
+
+    @PostMapping("/conversation")
+    public LlmResponse conversation(@Valid @RequestBody ApiUnifiedRequest apiRequest) {
+        // 工具
+//        apiRequest.setTools(Arrays.asList("MarketWeatherTool", "OilPriceTool", "GoldPriceTool", "NewsTool", "ExchangeRateTool", "TimezoneTool", "StockInfoTool", "DoctorScheduleInfoTool", "DeptFloorInfoTool"));
+
+        // 确保工具列表非空
+        if (apiRequest.getTools() == null) {
+            apiRequest.setTools(Collections.emptyList());
+        }
+
+        // 调用核心服务执行 Agent 逻辑
+        LlmResponse response = agentService.chatNew(
+                apiRequest.getVendor(),
+                apiRequest.getRequest(),
+                apiRequest.getTools()
+        );
+        return response;
     }
 }

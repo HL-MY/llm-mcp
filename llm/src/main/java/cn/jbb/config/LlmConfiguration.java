@@ -129,8 +129,12 @@ public class LlmConfiguration {
      * Agent 核心服务 Bean：负责调度和全链路追踪。
      */
     @Bean
-    public AgentService agentService(AgentStrategyFactory factory) {
-        return new AgentService(factory);
+    public AgentService agentService(AgentStrategyFactory factory,
+                                     ToolStrategyFactory toolFactory,
+                                     LlmProperties llmProperties,
+                                     RouterConfig routerConfig,
+                                     ObjectMapper objectMapper) {
+        return new AgentService(factory,toolFactory,llmProperties,routerConfig,objectMapper);
     }
 
     // --- 3. 策略实现 Bean ---

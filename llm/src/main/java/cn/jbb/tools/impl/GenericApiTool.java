@@ -1,21 +1,26 @@
 package cn.jbb.tools.impl;
 
+import cn.jbb.config.AuthConfig;
 import cn.jbb.config.LlmProperties;
+import cn.jbb.exception.LlmException;
 import cn.jbb.tools.ApiMetadata;
 import cn.jbb.tools.ToolDefinition;
 import cn.jbb.tools.ToolStrategy;
-import cn.jbb.exception.LlmException;
+import cn.jbb.utils.HmacSignUtil;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.util.DigestUtils;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -34,13 +39,17 @@ public class GenericApiTool implements ToolStrategy {
     private final String appCode;
     private final String thirdPartyApiKey;
 
+    private final String sharedSecret;
+
+    private final Long signatureTtl;
+
     // 【新增】：Redis 客户端
     private final StringRedisTemplate redisTemplate;
 
     // 【修改】：构造函数注入 LlmProperties 和 RedisTemplate
     public GenericApiTool(ApiMetadata metadata, OkHttpClient okHttpClient,
                           ObjectMapper objectMapper, LlmProperties properties,
-                          StringRedisTemplate redisTemplate) { // 【新增参数】
+                          StringRedisTemplate redisTemplate, AuthConfig authConfig) { // 【新增参数】
         this.metadata = metadata;
         this.okHttpClient = okHttpClient;
         this.objectMapper = objectMapper;
@@ -51,6 +60,9 @@ public class GenericApiTool implements ToolStrategy {
                 ? properties.getThirdParty().getApiKey() : "";
 
         this.redisTemplate = redisTemplate; // 初始化 Redis 客户端
+
+        this.sharedSecret = authConfig.getSharedSecret();
+        this.signatureTtl = authConfig.getSignatureTtl();
     }
 
     @Override
@@ -121,6 +133,17 @@ public class GenericApiTool implements ToolStrategy {
                         throw new LlmException("第三方 API Key (X-API-Key) 未配置，无法调用工具: " + metadata.getName());
                     }
                     requestBuilder.header("X-API-Key", this.thirdPartyApiKey);
+                    break;
+                case "SIGNATURE":
+                    if (this.sharedSecret == null || this.sharedSecret.isEmpty() || this.signatureTtl == null) {
+                        throw new LlmException("免鉴权密钥和有效期未配置，无法调用工具: " + metadata.getName());
+                    }
+                    long l = System.currentTimeMillis();
+                    String nonce = UUID.randomUUID().toString();
+                    String s = HmacSignUtil.generateSign(sharedSecret, metadata.getPath(), String.valueOf(l), nonce);
+                    requestBuilder.header(HmacSignUtil.HEADER_SIGNATURE, s);
+                    requestBuilder.header(HmacSignUtil.HEADER_NONCE, nonce);
+                    requestBuilder.header(HmacSignUtil.HEADER_TIMESTAMP, String.valueOf(l));
                     break;
                 case "NONE":
                 default:
