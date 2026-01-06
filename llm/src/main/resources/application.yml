@@ -34,6 +34,13 @@ logging:
     cn.jbb.tools: debug
     org.springframework: warn
 
+# 鉴权
+auth:
+  # 免鉴权密钥
+  sharedSecret: YzSr2OpewcGtY7AL1J0j6SqQYhjApPuLnJ30VVZzo9k=
+  # 签名有效期
+  signatureTtl: 30000
+
 ---
 # --- 开发环境 (dev) 配置 ---
 spring:
@@ -60,9 +67,14 @@ llm:
     ip-whitelist:
       - "127.0.0.1"      # 允许本机
       - "192.168.0.20"   # 【新增】：允许您的客户端 IP 访问
+      - "36.133.5.87"   # 测试管理端
+      - "183.236.221.71"
   # 【新增】：阿里云市场 APPCODE 配置
   market:
     app-code: fffc7832e97b44afa72a7c681fe8a306 # 您的 APPCODE
+  router:
+    enabled: true
+    model: "qwen-turbo"  # 使用便宜的 Turbo 做路由
 ---
 # --- 测试环境 (test) 配置 ---
 spring:
