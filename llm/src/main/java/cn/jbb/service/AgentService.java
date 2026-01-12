@@ -15,6 +15,8 @@ import cn.jbb.tools.ToolStrategy;
 import com.alibaba.dashscope.utils.JsonUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
@@ -125,19 +127,25 @@ public class AgentService {
                 // 调用小模型判断是否需要使用工具
                 RouterResult routerResult = runRouterAnalysis(messages, toolNames);
 
-                if (routerResult != null && routerResult.hasToolCall()) {
-                    log.info("🚀 [Router] 命中工具: {}, 参数: {}", routerResult.getToolName(), routerResult.getToolArgs());
+                if (routerResult != null && routerResult.hasToolCalls()) {
+                    log.info("🚀 [Router] 命中多个工具调用，数量: {}", routerResult.getToolCalls().size());
 
-                    // 2. === 执行阶段 (Fast Track) ===
                     long toolStart = System.currentTimeMillis();
-                    String toolOutput = executeToolDirectly(routerResult.getToolName(), routerResult.getToolArgs());
-                    log.info("🚀 [Router] 工具执行结果：{}",toolOutput);
+                    // 1. 使用并行流执行所有工具调用
+                    List<String> results = routerResult.getToolCalls().parallelStream().map(call -> {
+                        String output = executeToolDirectly(call.getToolName(), call.getToolArgs());
+                        return String.format("工具【%s】的结果：\n%s", call.getToolName(), output);
+                    }).collect(java.util.stream.Collectors.toList());
+
+                    // 2. 汇总所有工具输出
+                    String combinedToolOutput = String.join("\n\n", results);
+                    log.info("所有工具的输出：{}",combinedToolOutput);
                     long toolCost = System.currentTimeMillis() - toolStart;
 
                     // 3. === 总结阶段 ===
                     // 欺骗主模型：不传 toolNames，而是把工具结果作为 Prompt 的一部分传进去
                     // 这样主模型只会把它当做普通问答，不会再次尝试调用工具，节省 Token 和时间
-                    String newPrompt = buildSummaryPrompt(userInput, routerResult.getToolName(), toolOutput);
+                    String newPrompt = buildMultiToolSummaryPrompt(userInput, combinedToolOutput);
 
                     // 构造新的请求 (替换用户输入为包含了上下文的 Prompt)
                     String s = request.getMessages().get(0).getContent() + newPrompt;
@@ -189,22 +197,29 @@ public class AgentService {
         }
         String systemPrompt =
                 "你是一个高速工具路由助手。你的任务是判断用户是否可以直接通过调用工具解决问题，并给出调用指令。\n" +
-                "请严格遵守以下规则，并只输出 JSON 格式结果。\n" +
-                "- 如果用户询问位置（如“怎么去”、“在哪里”），则调用DeptFloorInfoTool:查询科室位置 \n" +
-                "- 如果用户询问要看什么科室，且没有其他对话，不要调用DoctorScheduleInfoTool:查询科室医生、专科信息。\n" +
-                "- 如果用户询问要看什么科室、挂什么号，但是科室不支持线上挂号，不要调用DoctorScheduleInfoTool:查询科室医生、专科信息。\n" +
-                "- 如果用户有提供了就诊时间（例如“周一”、“周三”、“明天”等）并且之前有症状描述和患者要看的科室且可以挂号，则调用DoctorScheduleInfoTool:查询科室医生、专科信息。\n" +
-                "- 如果用户描述症状有失血”、\"昏迷\"等等会危及到生命的情况，不要调用DoctorScheduleInfoTool:查询科室医生、专科信息。\n" +
-                "以下为支持使用的工具：\n" +
-                stringBuilder + "\n" +
-                "如果需要调用，请严格输出如下JSON格式，不要输出任何Markdown标记或废话：\n" +
-                "{\"intent\": \"用户意图\", \"toolName\": \"工具英文名\", \"toolArgs\": \"{\\\"参数名\\\": \\\"参数值\\\"}\"}\n" +
-                "如果不需要调用工具，toolName 请输出 null。";
+                        "请严格遵守以下规则，并只输出 JSON 格式结果。\n" +
+                        "- 如果用户询问位置（如“怎么去”、“在哪里”），则调用DeptFloorInfoTool:查询科室位置 \n" +
+                        "- 如果用户询问要看什么科室，且没有其他对话，不要调用DoctorScheduleInfoTool:查询科室医生、专科信息。\n" +
+                        "- 如果用户询问要看什么科室、挂什么号，但是科室不支持线上挂号，不要调用DoctorScheduleInfoTool:查询科室医生、专科信息。\n" +
+                        "- 如果用户有提供了就诊时间（例如“周一”、“周三”、“明天”等）并且之前有症状描述和患者要看的科室且可以挂号，则调用DoctorScheduleInfoTool:查询科室医生、专科信息。\n" +
+                        "- 如果用户描述症状有失血”、\"昏迷\"等等会危及到生命的情况，不要调用DoctorScheduleInfoTool:查询科室医生、专科信息。\n" +
+                        "- 你需要根据上下文推荐的科室\n" +
+                        "以下为支持使用的工具：\n" +
+                        stringBuilder + "\n" +
+                        "如果需要调用，请严格输出如下JSON格式，不要输出任何Markdown标记或废话：\n" +
+                        "{\n" +
+                        "  \"intent\": \"用户意图\",\n" +
+                        "  \"toolCalls\": [\n" +
+                        "    {\"toolName\": \"工具1\", \"toolArgs\": \"{\\\"参数\\\": \\\"值\\\"}\"},\n" +
+                        "    {\"toolName\": \"工具2\", \"toolArgs\": \"{\\\"参数\\\": \\\"值\\\"}\"}\n" +
+                        "  ]\n" +
+                        "}\n" +
+                        "如果没有需要调用的工具，toolCalls 请输出空数组 []。";
 
         // 2. 构造请求
         // 这里我们可以复用 AgentStrategy，但强制指定使用一个小模型 (如 qwen-turbo)
         // 假设我们在 LlmProperties 里配置了 routerModel = "qwen-turbo"
-        String routerModelName = "qwen-turbo"; // 或者从 config 读取
+        String routerModelName = "qwen3-next-80b-a3b-instruct"; // 或者从 config 读取
         LlmRequest.Message message = new LlmRequest.Message();
         message.setContent(systemPrompt);
         message.setRole("system");
@@ -217,6 +232,7 @@ public class AgentService {
                 .model(routerModelName)
 //                .userInput(systemPrompt + "\n\n用户输入: " + userQuery)
                 .messages(message1) //
+                .temperature(0.7)
                 .build();
         log.info("runRouterAnalysis 小模型判断是否使用工具请求参数：{}", JsonUtils.toJson(routerRequest));
         try {
@@ -267,8 +283,18 @@ public class AgentService {
         );
     }
 
+    private String buildMultiToolSummaryPrompt(String originalQuery, String combinedResults) {
+        return String.format(
+                "\n\n用户的问题是：\"%s\"\n" +
+                        "系统已通过多个工具获取了以下信息：\n" +
+                        "```\n%s\n```\n" +
+                        "请结合以上所有信息，给用户一个全面、专业且亲切的回答。如果某些信息缺失，请礼貌说明。",
+                originalQuery, combinedResults
+        );
+    }
+
     private String cleanJson(String content) {
-        if (content == null) return "{}";
+        if (content == null || content.isEmpty()) return "{\"toolCalls\": []}";
         int start = content.indexOf("{");
         int end = content.lastIndexOf("}");
         if (start >= 0 && end > start) {
