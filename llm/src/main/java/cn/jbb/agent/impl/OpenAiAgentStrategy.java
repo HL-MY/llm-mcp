@@ -17,11 +17,15 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.*;
+import okio.BufferedSource;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
@@ -187,6 +191,11 @@ public class OpenAiAgentStrategy implements AgentStrategy {
         }
 
         return finalResponse;
+    }
+
+    @Override
+    public void streamChat(LlmRequest request, List<String> toolNames, SseEmitter emitter) {
+
     }
 
     /**

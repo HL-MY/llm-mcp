@@ -3,6 +3,7 @@ package cn.jbb.agent;
 import cn.jbb.core.LlmRequest;
 import cn.jbb.core.LlmResponse;
 import cn.jbb.core.LlmVendor;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
 
@@ -24,4 +25,12 @@ public interface AgentStrategy {
      * @return 最终响应
      */
     LlmResponse chatWithTools(LlmRequest request, List<String> toolNames);
+
+    /**
+     * 执行带工具调用的流式聊天逻辑
+     * @param request 请求参数
+     * @param toolNames 可使用的工具列表
+     * @param emitter SSE 发射器
+     */
+    void streamChat(LlmRequest request, List<String> toolNames, SseEmitter emitter);
 }

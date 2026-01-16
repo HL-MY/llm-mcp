@@ -31,6 +31,7 @@ import com.tencentcloudapi.hunyuan.v20230901.models.Usage;
 import com.tencentcloudapi.hunyuan.v20230901.models.ToolCall;
 import com.tencentcloudapi.hunyuan.v20230901.models.ToolCallFunction;
 import com.tencentcloudapi.hunyuan.v20230901.models.ToolFunction;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -166,6 +167,11 @@ public class TencentAgentStrategy implements AgentStrategy {
         }
 
         return finalResponse;
+    }
+
+    @Override
+    public void streamChat(LlmRequest request, List<String> toolNames, SseEmitter emitter) {
+
     }
 
 

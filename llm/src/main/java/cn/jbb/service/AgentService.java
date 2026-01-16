@@ -15,10 +15,10 @@ import cn.jbb.tools.ToolStrategy;
 import com.alibaba.dashscope.utils.JsonUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotNull;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -254,6 +254,66 @@ public class AgentService {
     }
 
     /**
+     * 调用小模型进行意图分析
+     */
+    private RouterResult runRouterAnalysisCommon(LlmVendor vendor, LlmRequest request,List<LlmRequest.Message> userQuery, List<String> availableTools) {
+        log.info("runRouterAnalysis 开始小模型分析");
+        // 1. 构造 Router 的 System Prompt
+        // 动态拼装可用工具列表，让 Router 知道有哪些工具可选
+        List<ToolDefinition> specificToolDefinitions = toolFactory.getSpecificToolDefinitions(availableTools);
+        StringBuilder stringBuilder = new StringBuilder();
+        if (!specificToolDefinitions.isEmpty()){
+            for (ToolDefinition definition : specificToolDefinitions) {
+                stringBuilder.append(definition.getToolName()).append(":").append(definition.getDescription()).append("\n")
+                        .append(" -参数：").append(definition.getProperties()).append("\n")
+                        .append(" -必传参数：").append(definition.getRequired()).append("\n");
+            }
+        }
+        String systemPrompt =
+                "你是一个高速工具路由助手。你的任务是判断用户是否可以直接通过调用工具解决问题，并给出调用指令。\n" +
+                        "请严格遵守以下规则，并只输出 JSON 格式结果。\n" +
+                        "以下为支持使用的工具：\n" +
+                        stringBuilder + "\n" +
+                        "如果需要调用，请严格输出如下JSON格式，不要输出任何Markdown标记或废话：\n" +
+                        "{\n" +
+                        "  \"intent\": \"用户意图\",\n" +
+                        "  \"toolCalls\": [\n" +
+                        "    {\"toolName\": \"工具1\", \"toolArgs\": \"{\\\"参数\\\": \\\"值\\\"}\"},\n" +
+                        "    {\"toolName\": \"工具2\", \"toolArgs\": \"{\\\"参数\\\": \\\"值\\\"}\"}\n" +
+                        "  ]\n" +
+                        "}\n" +
+                        "如果没有需要调用的工具，toolCalls 请输出空数组 []。";
+
+        // 2. 构造请求
+        String routerModelName = request.getModel();
+        LlmRequest.Message message = new LlmRequest.Message();
+        message.setContent(systemPrompt);
+        message.setRole("system");
+        List<LlmRequest.Message> message1 = new ArrayList<>(List.of(message));
+        message1.addAll(userQuery);
+        LlmRequest routerRequest = LlmRequest.builder()
+                .model(routerModelName)
+                .messages(message1) //
+                .temperature(0.7)
+                .build();
+        log.info("runRouterAnalysis 小模型判断是否使用工具请求参数：{}", JsonUtils.toJson(routerRequest));
+        try {
+            LlmResponse response = factory.getStrategy(vendor).chatWithTools(routerRequest, Collections.emptyList());
+
+            String content = response.getMessage().getContent();
+            log.debug("[Router] 原始响应: {}", content);
+
+            // 清洗 Markdown (```json ... ```)
+            String json = cleanJson(content);
+            return objectMapper.readValue(json, RouterResult.class);
+
+        } catch (Exception e) {
+            log.warn("[Router] 解析失败: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * 直接执行工具 (利用现有的 ToolStrategyFactory)
      */
     private String executeToolDirectly(String toolName, String argsJsonStr) {
@@ -301,5 +361,95 @@ public class AgentService {
             return content.substring(start, end + 1);
         }
         return content;
+    }
+
+    /**
+     * 流式输出对话
+     * 改造为 void 返回，通过 SseEmitter 推送数据
+     */
+    public void chatStream(LlmVendor vendor, LlmRequest request, List<String> toolNames, SseEmitter emitter) {
+        long startTotalTime = System.currentTimeMillis();
+
+        // 0. 检查 Router 开关
+        boolean enableRouter = routerConfig.isEnabled();
+
+        String combinedToolOutput = "";
+
+        // 1. === Router 阶段  ===
+        if (enableRouter && toolNames != null && !toolNames.isEmpty()) {
+            try {
+                // 1.1 准备数据
+                if (request.getMessages() == null || request.getMessages().isEmpty()) {
+                    throw new LlmException("User input is empty");
+                }
+                String userInput = request.getMessages().get(request.getMessages().size() - 1).getContent();
+                List<LlmRequest.Message> messagesForRouter = new ArrayList<>(request.getMessages());
+
+                // 移除第一条消息 (保留 chatNew 的原有逻辑，可能是为了去掉 System Prompt 或者历史积压)
+                if (request.getMessages().size() > 1) {
+                    messagesForRouter.remove(0);
+                }
+
+                // 1.2 调用小模型判断意图
+                // 通知客户端正在分析意图
+//                sendSseEvent(emitter, "processing", "正在分析用户意图...");
+
+                RouterResult routerResult = runRouterAnalysisCommon(vendor,request,messagesForRouter, toolNames);
+
+                // 1.3 判断是否需要执行工具
+                if (routerResult != null && routerResult.hasToolCalls()) {
+                    log.info("🚀 [Stream-Router] 命中工具调用，数量: {}", routerResult.getToolCalls().size());
+
+                    // 通知客户端正在执行工具
+//                    sendSseEvent(emitter, "processing", "正在调用外部工具获取数据...");
+
+                    // 1.4 并行执行工具
+                    List<String> results = routerResult.getToolCalls().parallelStream().map(call -> {
+                        String output = executeToolDirectly(call.getToolName(), call.getToolArgs());
+                        return String.format("工具【%s】的结果：\n%s", call.getToolName(), output);
+                    }).collect(java.util.stream.Collectors.toList());
+
+                    combinedToolOutput = String.join("\n\n", results);
+                    log.info("[Stream-Router] 工具执行完毕，结果长度: {}", combinedToolOutput.length());
+
+                } else {
+                    log.info("👻 [Stream-Router] 判断无需调用工具。");
+                }
+
+            } catch (Exception e) {
+                log.error("[Stream-Router] 执行异常，降级回直接流式输出", e);
+                // 异常不中断流，降级处理
+            }
+        }
+
+        // 2. === 最终生成阶段 ===
+        try {
+            // 构造 Prompt
+            String userInput = request.getMessages().get(request.getMessages().size() - 1).getContent();
+            String newPrompt = buildMultiToolSummaryPrompt(userInput, combinedToolOutput);
+
+            String originalContent = request.getMessages().get(0).getContent();
+            request.getMessages().get(0).setContent(originalContent + "\n" + newPrompt);
+
+            // 调用流式接口，传入空的 toolNames，防止模型再次发生工具调用（死循环）
+            // 此时模型只负责根据上下文生成回答
+            AgentStrategy implementation = factory.getStrategy(vendor);
+            implementation.streamChat(request, Collections.emptyList(), emitter);
+        } catch (Exception e) {
+            log.error("流式生成异常", e);
+            try {
+                emitter.completeWithError(e);
+            } catch (Exception ex) {
+                // ignore
+            }
+        }
+    }
+
+    private void sendSseEvent(SseEmitter emitter, String eventName, String data) {
+        try {
+            emitter.send(SseEmitter.event().name(eventName).data(data));
+        } catch (IOException e) {
+            log.warn("发送 SSE 事件失败: {}", e.getMessage());
+        }
     }
 }

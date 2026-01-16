@@ -10,22 +10,27 @@ import cn.jbb.agent.LlmStrategy;
 import cn.jbb.tools.ToolDefinition;
 import cn.jbb.tools.ToolStrategy;
 import com.alibaba.dashscope.aigc.generation.Generation;
+import com.alibaba.dashscope.aigc.generation.GenerationOutput;
 import com.alibaba.dashscope.aigc.generation.GenerationParam;
 import com.alibaba.dashscope.aigc.generation.GenerationResult;
 import com.alibaba.dashscope.common.Message;
 import com.alibaba.dashscope.common.Role;
 import com.alibaba.dashscope.tools.*;
 import com.alibaba.dashscope.utils.JsonUtils;
+import com.alibaba.nacos.shaded.com.google.common.base.Objects;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.reactivex.Flowable;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import okhttp3.OkHttpClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.util.CollectionUtils;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -172,6 +177,89 @@ public class AlibabaAgentStrategy implements AgentStrategy {
         return convertToLlmResponse(finalResult, toolCallLogs, totalLlmCallTime, mcpCallTime);
     }
 
+    @Override
+    public void streamChat(LlmRequest request, List<String> toolNames, SseEmitter emitter) {
+        log.debug("Alibaba Agent 开始处理, 模型: {}, 工具数: {}", request.getModel(), toolNames != null ? toolNames.size() : 0);
+        log.info("Alibaba Agent streamChat 开始处理, request信息：{}",JsonUtils.toJson(request));
+        // 1. 准备工具 (如果 toolNames 不为空，说明可能需要 Function Calling，
+        // 但在 Router 模式下，通常这里传进来是空的，除非走兜底逻辑)
+        List<ToolDefinition> neutralTools = toolFactory.getSpecificToolDefinitions(toolNames);
+        List<ToolBase> alibabaTools = convertToAlibabaTools(neutralTools);
+
+        // 2. 准备消息历史
+        List<Message> history = convertToSdkMessages(request);
+
+        // 3. 构建请求参数
+        // 注意设置 incrementalOutput(true) 以获取增量输出
+        GenerationParam.GenerationParamBuilder paramBuilder = GenerationParam.builder()
+                .model(request.getModel())
+                .messages(history)
+                .resultFormat(GenerationParam.ResultFormat.MESSAGE)
+                .incrementalOutput(true); // 关键：开启增量输出
+
+        if (alibabaTools != null && !alibabaTools.isEmpty()) {
+            paramBuilder.tools(alibabaTools);
+        }
+
+        GenerationParam param = paramBuilder.build();
+
+        try {
+            // 4. 调用流式接口
+            Flowable<GenerationResult> resultFlowable = generation.streamCall(param);
+
+            // 5. 订阅流式结果 (阻塞式订阅，因为我们是在 Service 的异步线程中运行的)
+            resultFlowable.blockingForEach(chunk -> {
+                // 获取当前帧的内容
+                List<GenerationOutput.Choice> choices = chunk.getOutput().getChoices();
+                if (choices != null && !choices.isEmpty()) {
+                    Message message = choices.get(0).getMessage();
+                    String finishReason = choices.get(0).getFinishReason();
+                    String content = message.getContent();
+//                    log.info("choices: {}", JsonUtils.toJson(choices));
+
+                    // 发送文本内容
+                    if (content != null && !content.isEmpty()) {
+                        try {
+                            // 发送标准 message 事件
+                            emitter.send(content);
+
+                            // 更标准的 JSON 结构给 Java 后端，可以使用:
+                            // emitter.send(SseEmitter.event().name("message").data("{\"content\": \"" + content + "\"}"));
+                        } catch (Exception e) {
+                            log.error("SSE 发送失败", e);
+                            // 可以在这里选择是否中断流
+                        }
+                    }
+//                    else if(Objects.equal(finishReason,"stop")){
+//                        log.info("匹配到结束标记：{}",finishReason);
+//                        // 发送一个结束标记
+//                        try {
+//                            // 发送结束标记，供下游/前端识别
+//                            emitter.send("|。|finish");
+//                        } catch (IOException e) {
+//                            log.error("发送结束标记失败: {}", e.getMessage());
+//                        }
+//                    }
+
+                    // TODO: 如果在流式过程中模型尝试调用工具 (FinishReason=tool_calls)，
+                    // （暂停流->执行工具->继续流）。
+                }
+            });
+
+            // 6. 结束流
+            emitter.complete();
+            log.info("Alibaba Agent streamChat 完成");
+        } catch (Exception e) {
+            log.error("Alibaba streamCall 异常", e);
+            try {
+                emitter.send(SseEmitter.event().name("error").data("Stream Error: " + e.getMessage()));
+                emitter.completeWithError(e);
+            } catch (IOException ex) {
+                // ignore
+            }
+        }
+    }
+
     /**
      * 执行单个工具的逻辑 (线程安全，供并行流调用)
      */
@@ -252,6 +340,13 @@ public class AlibabaAgentStrategy implements AgentStrategy {
     private GenerationResult callQwenWithSdk(GenerationParam param) {
         try {
             return generation.call(param);
+        } catch (Exception e) {
+            throw new LlmException("Agent 调用阿里 Qwen API 时出错: " + e.getMessage(), e);
+        }
+    }
+    private Flowable<GenerationResult> callQwenStreamWithSdk(GenerationParam param) {
+        try {
+            return generation.streamCall(param);
         } catch (Exception e) {
             throw new LlmException("Agent 调用阿里 Qwen API 时出错: " + e.getMessage(), e);
         }

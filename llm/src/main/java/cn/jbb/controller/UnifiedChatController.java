@@ -11,9 +11,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * 统一智能对话入口
@@ -70,5 +72,46 @@ public class UnifiedChatController {
                 apiRequest.getTools()
         );
         return response;
+    }
+
+    /**
+     * 流式输出
+     * 改造返回类型为 SseEmitter
+     */
+    @PostMapping("/stream/conversation")
+    public SseEmitter streamConversation(@Valid @RequestBody ApiUnifiedRequest apiRequest) {
+        // 1. 创建 Emitter
+        // 0L 表示无限超时。300000L (5分钟)
+        System.out.println("enter /stream/conversation");
+        SseEmitter emitter = new SseEmitter(0L);
+
+        // 确保工具列表非空
+        if (apiRequest.getTools() == null) {
+            apiRequest.setTools(Collections.emptyList());
+        }
+
+        // 2. 异步执行业务逻辑，释放 Servlet 容器线程
+        CompletableFuture.runAsync(() -> {
+            try {
+                // 调用 Service 层新的流式处理逻辑
+                agentService.chatStream(
+                        apiRequest.getVendor(),
+                        apiRequest.getRequest(),
+                        apiRequest.getTools(),
+                        emitter
+                );
+            } catch (Exception e) {
+                // 发生未捕获异常时，通过 SSE 发送错误事件，通知下游 Java 客户端
+                try {
+                    emitter.send(SseEmitter.event()
+                            .name("error")
+                            .data("Server Error: " + e.getMessage()));
+                    emitter.completeWithError(e);
+                } catch (Exception ex) {
+                    // ignore if emitter is already closed
+                }
+            }
+        });
+        return emitter;
     }
 }

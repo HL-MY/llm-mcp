@@ -86,6 +86,9 @@ public class OpenAiApiDto {
         // 结束原因: stop, length, tool_calls
         @JsonProperty("finish_reason")
         private String finishReason;
+
+        // 用于流式响应
+        private Message delta;
     }
 
     @Data

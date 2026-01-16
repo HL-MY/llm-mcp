@@ -166,5 +166,22 @@
     },
     "required": ["deptName"],
     "cacheExpirySeconds": 0
+  },
+  {
+    "name": "BochaWebSearchTool",
+    "description": "世界知识查询。比如：天空为什么是蓝的 等等各种各样的问题",
+    "host": "https://bocha.market.alicloudapi.com",
+    "path": "/v1/web-search",
+    "method": "POST",
+    "authType": "APPCODE",
+    "resultPath": "data.webPages.value",
+    "properties": {
+      "query": {
+        "type": "string",
+        "description": "用户需要查询的问题。"
+      }
+    },
+    "required": ["deptName"],
+    "cacheExpirySeconds": 0
   }
 ]
